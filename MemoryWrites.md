@@ -113,3 +113,15 @@ Persistent project memory for the agent across sessions. Update this file when d
 ### Notes
 - JSON import clamps ranges and ignores missing/unknown fields.
 - Copy/paste uses selected channel param because there is no per-channel "focus" state in Rack params; this is RackAccess-friendly and explicit.
+
+## 2026-12-04 - Master mute + layout/sanity pass
+
+### Added
+- `Master mute` param (default off), included in JSON save/load/export/import and panel.
+- Master mute is click-safe (smoothed via master gain ramp).
+
+### Sanity pass notes
+- Param/port IDs remain contiguous by group (channels 1-16, returns 1-4, master, selected channel).
+- Widget add order follows grouped channel/return/master order.
+- Names are explicit (channel/return/master numbered).
+- Panel is still a functional placeholder (visual refinement can follow after user testing), but controls are grouped and standard Rack widgets.

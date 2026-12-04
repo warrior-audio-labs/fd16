@@ -43,6 +43,7 @@ fd16 has one stereo master bus:
 - **Master compressor** (one knob, default off) to even out/smooth the mix
 - **Master warmth drive** (default off) to add gentle character
 - **Master level**
+- **Master mute**
 - **Master left output**
 - **Master right output**
 

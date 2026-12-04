@@ -50,6 +50,7 @@ Module name: **fd16**
 - Optional master processing (default off):
   - `Master compressor` (one-knob, ButterComp2-inspired smoothing/leveling, adapted for VCV levels)
   - `Master warmth drive` (simple saturation/character)
+- `Master mute` mutes master output (click-safe).
 - Master level controls final stereo output.
 - Output is stereo (`Master Left`, `Master Right`).
 - No hard clipping in module; use floating-point headroom and sensible gain staging.

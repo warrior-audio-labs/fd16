@@ -39,7 +39,8 @@ struct Fd16 : Module {
 	static constexpr int MASTER_COMPRESSOR_PARAM = RETURN_PARAMS_BASE + RETURNS * RET_PARAM_COUNT;
 	static constexpr int MASTER_WARMTH_PARAM = MASTER_COMPRESSOR_PARAM + 1;
 	static constexpr int MASTER_LEVEL_PARAM = MASTER_WARMTH_PARAM + 1;
-	static constexpr int SELECTED_CHANNEL_PARAM = MASTER_LEVEL_PARAM + 1;
+	static constexpr int MASTER_MUTE_PARAM = MASTER_LEVEL_PARAM + 1;
+	static constexpr int SELECTED_CHANNEL_PARAM = MASTER_MUTE_PARAM + 1;
 	static constexpr int NUM_PARAMS = SELECTED_CHANNEL_PARAM + 1;
 
 	static constexpr int channelParamId(int channel, int param) {
@@ -156,6 +157,7 @@ struct Fd16 : Module {
 		configParam(MASTER_COMPRESSOR_PARAM, 0.f, 1.f, 0.f, "Master compressor", "%", 0.f, 100.f);
 		configParam(MASTER_WARMTH_PARAM, 0.f, 1.f, 0.f, "Master warmth drive", "%", 0.f, 100.f);
 		configParam(MASTER_LEVEL_PARAM, 0.f, 2.f, 1.f, "Master level", "", 0.f, 100.f, 0.f);
+		configSwitch(MASTER_MUTE_PARAM, 0.f, 1.f, 0.f, "Master mute", {"Off", "On"});
 		configParam<SelectedChannelQuantity>(SELECTED_CHANNEL_PARAM, 0.f, CHANNELS - 1, 0.f, "Selected channel");
 		paramQuantities[SELECTED_CHANNEL_PARAM]->snapEnabled = true;
 		configOutput(MASTER_LEFT_OUTPUT, "Master left output");
@@ -414,6 +416,7 @@ struct Fd16 : Module {
 		json_object_set_new(masterJ, "compressor", json_real(params[MASTER_COMPRESSOR_PARAM].getValue()));
 		json_object_set_new(masterJ, "warmth", json_real(params[MASTER_WARMTH_PARAM].getValue()));
 		json_object_set_new(masterJ, "level", json_real(params[MASTER_LEVEL_PARAM].getValue()));
+		json_object_set_new(masterJ, "mute", json_boolean(params[MASTER_MUTE_PARAM].getValue() > 0.5f));
 		json_object_set_new(rootJ, "master", masterJ);
 
 		json_object_set_new(rootJ, "selectedChannel", json_integer(getSelectedChannel()));
@@ -470,9 +473,11 @@ struct Fd16 : Module {
 			json_t* compJ = json_object_get(masterJ, "compressor");
 			json_t* warmthJ = json_object_get(masterJ, "warmth");
 			json_t* levelJ = json_object_get(masterJ, "level");
+			json_t* muteJ = json_object_get(masterJ, "mute");
 			if (compJ) params[MASTER_COMPRESSOR_PARAM].setValue(clamp((float) json_number_value(compJ), 0.f, 1.f));
 			if (warmthJ) params[MASTER_WARMTH_PARAM].setValue(clamp((float) json_number_value(warmthJ), 0.f, 1.f));
 			if (levelJ) params[MASTER_LEVEL_PARAM].setValue(clamp((float) json_number_value(levelJ), 0.f, 2.f));
+			if (muteJ) params[MASTER_MUTE_PARAM].setValue(json_is_true(muteJ) ? 1.f : 0.f);
 		}
 
 		json_t* selectedJ = json_object_get(rootJ, "selectedChannel");
@@ -631,7 +636,8 @@ struct Fd16 : Module {
 		}
 
 		// Master output
-		float masterTarget = params[MASTER_LEVEL_PARAM].getValue();
+		bool masterMuted = params[MASTER_MUTE_PARAM].getValue() > 0.5f;
+		float masterTarget = masterMuted ? 0.f : params[MASTER_LEVEL_PARAM].getValue();
 		masterGainSmooth += (masterTarget - masterGainSmooth) * smooth;
 		outputs[MASTER_LEFT_OUTPUT].setVoltage(masterL * masterGainSmooth);
 		outputs[MASTER_RIGHT_OUTPUT].setVoltage(masterR * masterGainSmooth);
@@ -698,6 +704,7 @@ struct Fd16Widget : ModuleWidget {
 		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 10.f, my - 20.f), module, Fd16::MASTER_COMPRESSOR_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 50.f, my - 20.f), module, Fd16::MASTER_WARMTH_PARAM));
 		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(mx + 100.f, my - 10.f), module, Fd16::MASTER_LEVEL_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(mx + 140.f, my - 10.f), module, Fd16::MASTER_MUTE_PARAM));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 20.f, my + 40.f), module, Fd16::MASTER_LEFT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 100.f, my + 40.f), module, Fd16::MASTER_RIGHT_OUTPUT));
 	}

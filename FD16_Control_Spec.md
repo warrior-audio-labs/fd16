@@ -53,6 +53,7 @@ Note: send outputs are named in the return/send bus group because they belong to
 - `Master compressor` (param, 0-100%, default 0/off; one-knob leveling/comp)
 - `Master warmth drive` (param, 0-100%, default 0/off)
 - `Master level` (param)
+- `Master mute` (param, default off)
 - `Master left output` (port)
 - `Master right output` (port)
 
