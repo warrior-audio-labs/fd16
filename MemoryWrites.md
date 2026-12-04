@@ -81,3 +81,18 @@ Persistent project memory for the agent across sessions. Update this file when d
 - Add JSON save/load + export/import config menu.
 - Consider DC blocking / anti-pop details only if needed (currently simple smoothing).
 - Add README/license decisions as needed.
+
+## 2026-12-04 - Master processing decision
+
+### User decisions
+- Add both in master section: **one-knob compressor** and **warmth drive** knob.
+- Compressor should be based on Airwindows ButterComp2 feel/approach (adapted for VCV levels), not a complex multi-knob compressor.
+- No makeup gain knob needed; master level remains final output control.
+
+### Code changes
+- Added `Master compressor` param (0-100%, default 0/off).
+- Added `Master warmth drive` param (0-100%, default 0/off).
+- Compressor DSP adapted from Airwindows ButterComp2 (Chris Johnson, MIT license, source: https://github.com/airwindows/airwindows). Dither removed; VCV level scaling added (±5V -> ±1V for comp, then back).
+- Warmth is simple tanh saturation with light makeup.
+- Signal order: mix -> compressor (optional) -> warmth (optional) -> master level -> outputs.
+- Build verified after changes.

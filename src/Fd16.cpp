@@ -27,7 +27,9 @@ struct Fd16 : Module {
 
 	static constexpr int CHANNEL_PARAMS_BASE = 0;
 	static constexpr int RETURN_PARAMS_BASE = CHANNEL_PARAMS_BASE + CHANNELS * CH_PARAM_COUNT;
-	static constexpr int MASTER_LEVEL_PARAM = RETURN_PARAMS_BASE + RETURNS * RET_PARAM_COUNT;
+	static constexpr int MASTER_COMPRESSOR_PARAM = RETURN_PARAMS_BASE + RETURNS * RET_PARAM_COUNT;
+	static constexpr int MASTER_WARMTH_PARAM = MASTER_COMPRESSOR_PARAM + 1;
+	static constexpr int MASTER_LEVEL_PARAM = MASTER_WARMTH_PARAM + 1;
 	static constexpr int NUM_PARAMS = MASTER_LEVEL_PARAM + 1;
 
 	static constexpr int channelParamId(int channel, int param) {
@@ -86,6 +88,17 @@ struct Fd16 : Module {
 	float returnGainSmooth[RETURNS] = {};
 	float masterGainSmooth = 1.f;
 
+	// Master compressor state (adapted from Airwindows ButterComp2 by Chris Johnson, MIT license)
+	// Source reference: https://github.com/airwindows/airwindows (ButterComp2)
+	double compControlAposL = 1.0, compControlAnegL = 1.0;
+	double compControlBposL = 1.0, compControlBnegL = 1.0;
+	double compControlAposR = 1.0, compControlAnegR = 1.0;
+	double compControlBposR = 1.0, compControlBnegR = 1.0;
+	double compTargetposL = 1.0, compTargetnegL = 1.0;
+	double compTargetposR = 1.0, compTargetnegR = 1.0;
+	double compLastOutputL = 0.0, compLastOutputR = 0.0;
+	bool compFlip = false;
+
 	Fd16() {
 		config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
 
@@ -117,6 +130,8 @@ struct Fd16 : Module {
 			returnGainSmooth[r] = 1.f;
 		}
 
+		configParam(MASTER_COMPRESSOR_PARAM, 0.f, 1.f, 0.f, "Master compressor", "%", 0.f, 100.f);
+		configParam(MASTER_WARMTH_PARAM, 0.f, 1.f, 0.f, "Master warmth drive", "%", 0.f, 100.f);
 		configParam(MASTER_LEVEL_PARAM, 0.f, 2.f, 1.f, "Master level", "", 0.f, 100.f, 0.f);
 		configOutput(MASTER_LEFT_OUTPUT, "Master left output");
 		configOutput(MASTER_RIGHT_OUTPUT, "Master right output");
@@ -148,6 +163,155 @@ struct Fd16 : Module {
 		float rightGain = std::sin(angle);
 		outL = inL * leftGain;
 		outR = inR * rightGain;
+	}
+
+	inline void processMasterCompressor(float& left, float& right, float amount, float sampleRate) {
+		if (amount <= 0.0001f)
+			return;
+		double overallscale = 1.0;
+		overallscale /= 44100.0;
+		overallscale *= sampleRate;
+
+		// Adapted from Airwindows ButterComp2 (Chris Johnson, MIT license).
+		// One-knob mapping: amount drives compression; default 0 = off.
+		double A = (double) clamp(amount, 0.f, 1.f);
+		double inputgain = pow(10.0, (A * 14.0) / 20.0);
+		double compfactor = 0.012 * (A / 135.0);
+		double outputgain = inputgain;
+		outputgain -= 1.0;
+		outputgain /= 1.5;
+		outputgain += 1.0;
+
+		double inputSampleL = left;
+		double inputSampleR = right;
+
+		inputSampleL *= inputgain;
+		inputSampleR *= inputgain;
+
+		double divisor = compfactor / (1.0 + fabs(compLastOutputL));
+		divisor /= overallscale;
+		double remainder = divisor;
+		divisor = 1.0 - divisor;
+
+		double inputposL = inputSampleL + 1.0;
+		if (inputposL < 0.0) inputposL = 0.0;
+		double outputposL = inputposL / 2.0;
+		if (outputposL > 1.0) outputposL = 1.0;
+		inputposL *= inputposL;
+		compTargetposL *= divisor;
+		compTargetposL += (inputposL * remainder);
+		double calcposL = pow((1.0 / compTargetposL), 2.0);
+
+		double inputnegL = (-inputSampleL) + 1.0;
+		if (inputnegL < 0.0) inputnegL = 0.0;
+		double outputnegL = inputnegL / 2.0;
+		if (outputnegL > 1.0) outputnegL = 1.0;
+		inputnegL *= inputnegL;
+		compTargetnegL *= divisor;
+		compTargetnegL += (inputnegL * remainder);
+		double calcnegL = pow((1.0 / compTargetnegL), 2.0);
+
+		if (inputSampleL > 0) {
+			if (compFlip) {
+				compControlAposL *= divisor;
+				compControlAposL += (calcposL * remainder);
+			}
+			else {
+				compControlBposL *= divisor;
+				compControlBposL += (calcposL * remainder);
+			}
+		}
+		else {
+			if (compFlip) {
+				compControlAnegL *= divisor;
+				compControlAnegL += (calcnegL * remainder);
+			}
+			else {
+				compControlBnegL *= divisor;
+				compControlBnegL += (calcnegL * remainder);
+			}
+		}
+
+		divisor = compfactor / (1.0 + fabs(compLastOutputR));
+		divisor /= overallscale;
+		remainder = divisor;
+		divisor = 1.0 - divisor;
+
+		double inputposR = inputSampleR + 1.0;
+		if (inputposR < 0.0) inputposR = 0.0;
+		double outputposR = inputposR / 2.0;
+		if (outputposR > 1.0) outputposR = 1.0;
+		inputposR *= inputposR;
+		compTargetposR *= divisor;
+		compTargetposR += (inputposR * remainder);
+		double calcposR = pow((1.0 / compTargetposR), 2.0);
+
+		double inputnegR = (-inputSampleR) + 1.0;
+		if (inputnegR < 0.0) inputnegR = 0.0;
+		double outputnegR = inputnegR / 2.0;
+		if (outputnegR > 1.0) outputnegR = 1.0;
+		inputnegR *= inputnegR;
+		compTargetnegR *= divisor;
+		compTargetnegR += (inputnegR * remainder);
+		double calcnegR = pow((1.0 / compTargetnegR), 2.0);
+
+		if (inputSampleR > 0) {
+			if (compFlip) {
+				compControlAposR *= divisor;
+				compControlAposR += (calcposR * remainder);
+			}
+			else {
+				compControlBposR *= divisor;
+				compControlBposR += (calcposR * remainder);
+			}
+		}
+		else {
+			if (compFlip) {
+				compControlAnegR *= divisor;
+				compControlAnegR += (calcnegR * remainder);
+			}
+			else {
+				compControlBnegR *= divisor;
+				compControlBnegR += (calcnegR * remainder);
+			}
+		}
+
+		double totalmultiplierL;
+		double totalmultiplierR;
+		if (compFlip) {
+			totalmultiplierL = (compControlAposL * outputposL) + (compControlAnegL * outputnegL);
+			totalmultiplierR = (compControlAposR * outputposR) + (compControlAnegR * outputnegR);
+		}
+		else {
+			totalmultiplierL = (compControlBposL * outputposL) + (compControlBnegL * outputnegL);
+			totalmultiplierR = (compControlBposR * outputposR) + (compControlBnegR * outputnegR);
+		}
+
+		inputSampleL *= totalmultiplierL;
+		inputSampleL /= outputgain;
+		inputSampleR *= totalmultiplierR;
+		inputSampleR /= outputgain;
+
+		if (!std::isfinite(inputSampleL)) inputSampleL = 0.0;
+		if (!std::isfinite(inputSampleR)) inputSampleR = 0.0;
+
+		compLastOutputL = inputSampleL;
+		compLastOutputR = inputSampleR;
+		compFlip = !compFlip;
+
+		left = (float) inputSampleL;
+		right = (float) inputSampleR;
+	}
+
+	static inline float applyWarmth(float x, float drive) {
+		if (drive <= 0.0001f)
+			return x;
+		float d = clamp(drive, 0.f, 1.f);
+		float gain = 1.f + d * 4.f;
+		float y = std::tanh(x * gain);
+		// Simple makeup so warmth adds character without big level loss.
+		float makeup = 1.f / std::tanh(gain * 0.5f);
+		return y * makeup * 0.5f;
 	}
 
 	void process(const ProcessArgs& args) override {
@@ -219,6 +383,23 @@ struct Fd16 : Module {
 			masterR += retR * g;
 		}
 
+		// Master processing (optional): compressor then warmth, then master level.
+		float compAmount = params[MASTER_COMPRESSOR_PARAM].getValue();
+		if (compAmount > 0.0001f) {
+			// Scale VCV levels (~±5V) down for ButterComp2-style processing, then scale back up.
+			masterL *= 0.2f;
+			masterR *= 0.2f;
+			processMasterCompressor(masterL, masterR, compAmount, args.sampleRate);
+			masterL *= 5.f;
+			masterR *= 5.f;
+		}
+
+		float warmth = params[MASTER_WARMTH_PARAM].getValue();
+		if (warmth > 0.0001f) {
+			masterL = applyWarmth(masterL / 5.f, warmth) * 5.f;
+			masterR = applyWarmth(masterR / 5.f, warmth) * 5.f;
+		}
+
 		// Master output
 		float masterTarget = params[MASTER_LEVEL_PARAM].getValue();
 		masterGainSmooth += (masterTarget - masterGainSmooth) * smooth;
@@ -283,7 +464,9 @@ struct Fd16Widget : ModuleWidget {
 		// Master
 		float mx = startX + (8 * colW) + 20.f;
 		float my = 250.f;
-		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(mx + 60.f, my), module, Fd16::MASTER_LEVEL_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 10.f, my - 20.f), module, Fd16::MASTER_COMPRESSOR_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 50.f, my - 20.f), module, Fd16::MASTER_WARMTH_PARAM));
+		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(mx + 100.f, my - 10.f), module, Fd16::MASTER_LEVEL_PARAM));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 20.f, my + 40.f), module, Fd16::MASTER_LEFT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 100.f, my + 40.f), module, Fd16::MASTER_RIGHT_OUTPUT));
 	}

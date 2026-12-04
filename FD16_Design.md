@@ -23,6 +23,7 @@ Module name: **fd16**
 - Per-channel controls: **Level, Pan, Mute, Solo, Send 1-4**.
 - Per-return controls include **Mute** for quick dry/wet flick.
 - Left input acts as mono when used alone (mono normalled).
+- Master section includes **one-knob compressor** and **warmth drive** (both optional/default off).
 - All mixer parameters are standard Rack params (MIDI-learnable via VCV MIDI-Map and accessible to RackAccess).
 - Configuration portability via patch JSON save/load and export/import JSON.
 
@@ -46,6 +47,9 @@ Module name: **fd16**
 
 ### Master
 - Master bus sums all active (non-muted/solo-muted) channel outputs plus enabled returns.
+- Optional master processing (default off):
+  - `Master compressor` (one-knob, ButterComp2-inspired smoothing/leveling, adapted for VCV levels)
+  - `Master warmth drive` (simple saturation/character)
 - Master level controls final stereo output.
 - Output is stereo (`Master Left`, `Master Right`).
 - No hard clipping in module; use floating-point headroom and sensible gain staging.

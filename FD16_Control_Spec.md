@@ -49,6 +49,8 @@ This document defines the control names, grouping, and intended tab/navigation o
 Note: send outputs are named in the return/send bus group because they belong to the FX loop for that send number.
 
 ## Master controls
+- `Master compressor` (param, 0-100%, default 0/off; one-knob leveling/comp)
+- `Master warmth drive` (param, 0-100%, default 0/off)
 - `Master level` (param)
 - `Master left output` (port)
 - `Master right output` (port)
