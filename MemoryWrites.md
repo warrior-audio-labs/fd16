@@ -96,3 +96,20 @@ Persistent project memory for the agent across sessions. Update this file when d
 - Warmth is simple tanh saturation with light makeup.
 - Signal order: mix -> compressor (optional) -> warmth (optional) -> master level -> outputs.
 - Build verified after changes.
+
+## 2026-12-04 - Config portability and copy/paste
+
+### Added
+- `dataToJson()` / `dataFromJson()` for full mixer state (channels, returns, master, selected channel).
+- Module menu: Export mixer config (JSON)... / Import mixer config (JSON)... (format `fd16-mixer-config` style wrapper with plugin/module/formatVersion/data).
+- Selected channel param (`Selected channel`, 1-16) for accessible copy/paste targeting.
+- Module menu copy/paste actions:
+  - Copy selected channel settings
+  - Paste to selected channel settings
+  - Copy selected channel sends
+  - Paste to selected channel sends
+- Undo history pushed for paste/import menu actions.
+
+### Notes
+- JSON import clamps ranges and ignores missing/unknown fields.
+- Copy/paste uses selected channel param because there is no per-channel "focus" state in Rack params; this is RackAccess-friendly and explicit.

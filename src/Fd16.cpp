@@ -1,6 +1,15 @@
 #include "plugin.hpp"
+#include <osdialog.h>
+#include <cstdio>
+#include <cstring>
 
 struct Fd16 : Module {
+	struct SelectedChannelQuantity : ParamQuantity {
+		std::string getDisplayValueString() override {
+			int v = (int) std::round(getValue()) + 1;
+			return string::f("Channel %d", clamp(v, 1, CHANNELS));
+		}
+	};
 	static constexpr int CHANNELS = 16;
 	static constexpr int RETURNS = 4;
 	static constexpr int SENDS = 4;
@@ -30,7 +39,8 @@ struct Fd16 : Module {
 	static constexpr int MASTER_COMPRESSOR_PARAM = RETURN_PARAMS_BASE + RETURNS * RET_PARAM_COUNT;
 	static constexpr int MASTER_WARMTH_PARAM = MASTER_COMPRESSOR_PARAM + 1;
 	static constexpr int MASTER_LEVEL_PARAM = MASTER_WARMTH_PARAM + 1;
-	static constexpr int NUM_PARAMS = MASTER_LEVEL_PARAM + 1;
+	static constexpr int SELECTED_CHANNEL_PARAM = MASTER_LEVEL_PARAM + 1;
+	static constexpr int NUM_PARAMS = SELECTED_CHANNEL_PARAM + 1;
 
 	static constexpr int channelParamId(int channel, int param) {
 		return CHANNEL_PARAMS_BASE + channel * CH_PARAM_COUNT + param;
@@ -99,6 +109,19 @@ struct Fd16 : Module {
 	double compLastOutputL = 0.0, compLastOutputR = 0.0;
 	bool compFlip = false;
 
+	struct ChannelSettings {
+		float pan = 0.f;
+		float level = 1.f;
+		float mute = 0.f;
+		float solo = 0.f;
+		float sends[SENDS] = {0.f, 0.f, 0.f, 0.f};
+	};
+
+	ChannelSettings channelClipboard;
+	bool channelClipboardHasData = false;
+	float sendClipboard[SENDS] = {0.f, 0.f, 0.f, 0.f};
+	bool sendClipboardHasData = false;
+
 	Fd16() {
 		config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
 
@@ -133,6 +156,8 @@ struct Fd16 : Module {
 		configParam(MASTER_COMPRESSOR_PARAM, 0.f, 1.f, 0.f, "Master compressor", "%", 0.f, 100.f);
 		configParam(MASTER_WARMTH_PARAM, 0.f, 1.f, 0.f, "Master warmth drive", "%", 0.f, 100.f);
 		configParam(MASTER_LEVEL_PARAM, 0.f, 2.f, 1.f, "Master level", "", 0.f, 100.f, 0.f);
+		configParam<SelectedChannelQuantity>(SELECTED_CHANNEL_PARAM, 0.f, CHANNELS - 1, 0.f, "Selected channel");
+		paramQuantities[SELECTED_CHANNEL_PARAM]->snapEnabled = true;
 		configOutput(MASTER_LEFT_OUTPUT, "Master left output");
 		configOutput(MASTER_RIGHT_OUTPUT, "Master right output");
 	}
@@ -303,6 +328,211 @@ struct Fd16 : Module {
 		right = (float) inputSampleR;
 	}
 
+	int getSelectedChannel() {
+		return clamp((int) std::round(params[SELECTED_CHANNEL_PARAM].getValue()), 0, CHANNELS - 1);
+	}
+
+	ChannelSettings getChannelSettings(int c) {
+		ChannelSettings s;
+		if (c < 0 || c >= CHANNELS)
+			return s;
+		s.pan = params[channelParamId(c, CH_PAN)].getValue();
+		s.level = params[channelParamId(c, CH_LEVEL)].getValue();
+		s.mute = params[channelParamId(c, CH_MUTE)].getValue();
+		s.solo = params[channelParamId(c, CH_SOLO)].getValue();
+		for (int i = 0; i < SENDS; i++)
+			s.sends[i] = params[channelSendParamId(c, i)].getValue();
+		return s;
+	}
+
+	void setChannelSettings(int c, const ChannelSettings& s) {
+		if (c < 0 || c >= CHANNELS)
+			return;
+		params[channelParamId(c, CH_PAN)].setValue(clamp(s.pan, -1.f, 1.f));
+		params[channelParamId(c, CH_LEVEL)].setValue(clamp(s.level, 0.f, 2.f));
+		params[channelParamId(c, CH_MUTE)].setValue(clamp(s.mute, 0.f, 1.f));
+		params[channelParamId(c, CH_SOLO)].setValue(clamp(s.solo, 0.f, 1.f));
+		for (int i = 0; i < SENDS; i++)
+			params[channelSendParamId(c, i)].setValue(clamp(s.sends[i], 0.f, 2.f));
+	}
+
+	void copySelectedChannelSettings() {
+		channelClipboard = getChannelSettings(getSelectedChannel());
+		channelClipboardHasData = true;
+	}
+
+	void pasteSelectedChannelSettings() {
+		if (!channelClipboardHasData)
+			return;
+		setChannelSettings(getSelectedChannel(), channelClipboard);
+	}
+
+	void copySelectedChannelSends() {
+		int c = getSelectedChannel();
+		for (int i = 0; i < SENDS; i++)
+			sendClipboard[i] = params[channelSendParamId(c, i)].getValue();
+		sendClipboardHasData = true;
+	}
+
+	void pasteSelectedChannelSends() {
+		if (!sendClipboardHasData)
+			return;
+		int c = getSelectedChannel();
+		for (int i = 0; i < SENDS; i++)
+			params[channelSendParamId(c, i)].setValue(clamp(sendClipboard[i], 0.f, 2.f));
+	}
+
+	json_t* dataToJson() override {
+		json_t* rootJ = json_object();
+		json_object_set_new(rootJ, "formatVersion", json_integer(1));
+
+		json_t* channelsJ = json_array();
+		for (int c = 0; c < CHANNELS; c++) {
+			json_t* chJ = json_object();
+			json_object_set_new(chJ, "pan", json_real(params[channelParamId(c, CH_PAN)].getValue()));
+			json_object_set_new(chJ, "level", json_real(params[channelParamId(c, CH_LEVEL)].getValue()));
+			json_object_set_new(chJ, "mute", json_boolean(params[channelParamId(c, CH_MUTE)].getValue() > 0.5f));
+			json_object_set_new(chJ, "solo", json_boolean(params[channelParamId(c, CH_SOLO)].getValue() > 0.5f));
+			json_t* sendsJ = json_array();
+			for (int i = 0; i < SENDS; i++)
+				json_array_append_new(sendsJ, json_real(params[channelSendParamId(c, i)].getValue()));
+			json_object_set_new(chJ, "sends", sendsJ);
+			json_array_append_new(channelsJ, chJ);
+		}
+		json_object_set_new(rootJ, "channels", channelsJ);
+
+		json_t* returnsJ = json_array();
+		for (int r = 0; r < RETURNS; r++) {
+			json_t* rJ = json_object();
+			json_object_set_new(rJ, "level", json_real(params[returnParamId(r, RET_LEVEL)].getValue()));
+			json_object_set_new(rJ, "mute", json_boolean(params[returnParamId(r, RET_MUTE)].getValue() > 0.5f));
+			json_array_append_new(returnsJ, rJ);
+		}
+		json_object_set_new(rootJ, "returns", returnsJ);
+
+		json_t* masterJ = json_object();
+		json_object_set_new(masterJ, "compressor", json_real(params[MASTER_COMPRESSOR_PARAM].getValue()));
+		json_object_set_new(masterJ, "warmth", json_real(params[MASTER_WARMTH_PARAM].getValue()));
+		json_object_set_new(masterJ, "level", json_real(params[MASTER_LEVEL_PARAM].getValue()));
+		json_object_set_new(rootJ, "master", masterJ);
+
+		json_object_set_new(rootJ, "selectedChannel", json_integer(getSelectedChannel()));
+		return rootJ;
+	}
+
+	void dataFromJson(json_t* rootJ) override {
+		if (!rootJ)
+			return;
+
+		json_t* channelsJ = json_object_get(rootJ, "channels");
+		if (channelsJ && json_is_array(channelsJ)) {
+			size_t n = std::min((size_t) CHANNELS, json_array_size(channelsJ));
+			for (size_t c = 0; c < n; c++) {
+				json_t* chJ = json_array_get(channelsJ, c);
+				if (!chJ || !json_is_object(chJ))
+					continue;
+				json_t* panJ = json_object_get(chJ, "pan");
+				json_t* levelJ = json_object_get(chJ, "level");
+				json_t* muteJ = json_object_get(chJ, "mute");
+				json_t* soloJ = json_object_get(chJ, "solo");
+				if (panJ) params[channelParamId((int)c, CH_PAN)].setValue(clamp((float) json_number_value(panJ), -1.f, 1.f));
+				if (levelJ) params[channelParamId((int)c, CH_LEVEL)].setValue(clamp((float) json_number_value(levelJ), 0.f, 2.f));
+				if (muteJ) params[channelParamId((int)c, CH_MUTE)].setValue(json_is_true(muteJ) ? 1.f : 0.f);
+				if (soloJ) params[channelParamId((int)c, CH_SOLO)].setValue(json_is_true(soloJ) ? 1.f : 0.f);
+				json_t* sendsJ = json_object_get(chJ, "sends");
+				if (sendsJ && json_is_array(sendsJ)) {
+					size_t sn = std::min((size_t) SENDS, json_array_size(sendsJ));
+					for (size_t i = 0; i < sn; i++) {
+						json_t* v = json_array_get(sendsJ, i);
+						if (v)
+							params[channelSendParamId((int)c, (int)i)].setValue(clamp((float) json_number_value(v), 0.f, 2.f));
+					}
+				}
+			}
+		}
+
+		json_t* returnsJ = json_object_get(rootJ, "returns");
+		if (returnsJ && json_is_array(returnsJ)) {
+			size_t n = std::min((size_t) RETURNS, json_array_size(returnsJ));
+			for (size_t r = 0; r < n; r++) {
+				json_t* rJ = json_array_get(returnsJ, r);
+				if (!rJ || !json_is_object(rJ))
+					continue;
+				json_t* levelJ = json_object_get(rJ, "level");
+				json_t* muteJ = json_object_get(rJ, "mute");
+				if (levelJ) params[returnParamId((int)r, RET_LEVEL)].setValue(clamp((float) json_number_value(levelJ), 0.f, 2.f));
+				if (muteJ) params[returnParamId((int)r, RET_MUTE)].setValue(json_is_true(muteJ) ? 1.f : 0.f);
+			}
+		}
+
+		json_t* masterJ = json_object_get(rootJ, "master");
+		if (masterJ && json_is_object(masterJ)) {
+			json_t* compJ = json_object_get(masterJ, "compressor");
+			json_t* warmthJ = json_object_get(masterJ, "warmth");
+			json_t* levelJ = json_object_get(masterJ, "level");
+			if (compJ) params[MASTER_COMPRESSOR_PARAM].setValue(clamp((float) json_number_value(compJ), 0.f, 1.f));
+			if (warmthJ) params[MASTER_WARMTH_PARAM].setValue(clamp((float) json_number_value(warmthJ), 0.f, 1.f));
+			if (levelJ) params[MASTER_LEVEL_PARAM].setValue(clamp((float) json_number_value(levelJ), 0.f, 2.f));
+		}
+
+		json_t* selectedJ = json_object_get(rootJ, "selectedChannel");
+		if (selectedJ)
+			params[SELECTED_CHANNEL_PARAM].setValue((float) clamp((int) json_integer_value(selectedJ), 0, CHANNELS - 1));
+	}
+
+	void exportConfigDialog() {
+		json_t* rootJ = json_object();
+		json_object_set_new(rootJ, "plugin", json_string("fd16"));
+		json_object_set_new(rootJ, "module", json_string("fd16"));
+		json_object_set_new(rootJ, "formatVersion", json_integer(1));
+		json_t* dataJ = dataToJson();
+		json_object_set_new(rootJ, "data", dataJ);
+
+		char* path = osdialog_file(OSDIALOG_SAVE, NULL, "fd16-mixer-config.json", NULL);
+		if (!path) {
+			json_decref(rootJ);
+			return;
+		}
+		FILE* f = std::fopen(path, "w");
+		if (f) {
+			char* s = json_dumps(rootJ, JSON_INDENT(2));
+			if (s) {
+				std::fputs(s, f);
+				free(s);
+			}
+			std::fclose(f);
+		}
+		free(path);
+		json_decref(rootJ);
+	}
+
+	void importConfigDialog() {
+		char* path = osdialog_file(OSDIALOG_OPEN, NULL, NULL, NULL);
+		if (!path)
+			return;
+		json_error_t error;
+		json_t* rootJ = json_load_file(path, 0, &error);
+		free(path);
+		if (!rootJ)
+			return;
+
+		json_t* pluginJ = json_object_get(rootJ, "plugin");
+		json_t* moduleJ = json_object_get(rootJ, "module");
+		if (!(pluginJ && json_is_string(pluginJ) && std::strcmp(json_string_value(pluginJ), "fd16") == 0 &&
+			moduleJ && json_is_string(moduleJ) && std::strcmp(json_string_value(moduleJ), "fd16") == 0)) {
+			json_decref(rootJ);
+			return;
+		}
+
+		json_t* dataJ = json_object_get(rootJ, "data");
+		if (dataJ && json_is_object(dataJ))
+			dataFromJson(dataJ);
+		else
+			dataFromJson(rootJ); // allow raw module state too
+
+		json_decref(rootJ);
+	}
+
 	static inline float applyWarmth(float x, float drive) {
 		if (drive <= 0.0001f)
 			return x;
@@ -461,14 +691,63 @@ struct Fd16Widget : ModuleWidget {
 			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + rowH * 5 + 16.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_RIGHT)));
 		}
 
-		// Master
+		// Master / utility
 		float mx = startX + (8 * colW) + 20.f;
 		float my = 250.f;
+		addParam(createParamCentered<RoundSmallBlackKnob>(Vec(mx - 20.f, my - 30.f), module, Fd16::SELECTED_CHANNEL_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 10.f, my - 20.f), module, Fd16::MASTER_COMPRESSOR_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 50.f, my - 20.f), module, Fd16::MASTER_WARMTH_PARAM));
 		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(mx + 100.f, my - 10.f), module, Fd16::MASTER_LEVEL_PARAM));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 20.f, my + 40.f), module, Fd16::MASTER_LEFT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 100.f, my + 40.f), module, Fd16::MASTER_RIGHT_OUTPUT));
+	}
+
+	void appendContextMenu(Menu* menu) override {
+		Fd16* module = getModule<Fd16>();
+		if (!module)
+			return;
+
+		menu->addChild(new MenuSeparator);
+		menu->addChild(createMenuLabel("Channel copy/paste (uses Selected channel)"));
+
+		menu->addChild(createMenuItem("Copy selected channel settings", "", [=]() {
+			module->copySelectedChannelSettings();
+		}));
+
+		menu->addChild(createMenuItem("Paste to selected channel settings", "", [=]() {
+			history::ModuleChange* h = new history::ModuleChange;
+			h->moduleId = module->id;
+			h->oldModuleJ = module->toJson();
+			module->pasteSelectedChannelSettings();
+			h->newModuleJ = module->toJson();
+			APP->history->push(h);
+		}));
+
+		menu->addChild(createMenuItem("Copy selected channel sends", "", [=]() {
+			module->copySelectedChannelSends();
+		}));
+
+		menu->addChild(createMenuItem("Paste to selected channel sends", "", [=]() {
+			history::ModuleChange* h = new history::ModuleChange;
+			h->moduleId = module->id;
+			h->oldModuleJ = module->toJson();
+			module->pasteSelectedChannelSends();
+			h->newModuleJ = module->toJson();
+			APP->history->push(h);
+		}));
+
+		menu->addChild(new MenuSeparator);
+		menu->addChild(createMenuItem("Export mixer config (JSON)...", "", [=]() {
+			module->exportConfigDialog();
+		}));
+		menu->addChild(createMenuItem("Import mixer config (JSON)...", "", [=]() {
+			history::ModuleChange* h = new history::ModuleChange;
+			h->moduleId = module->id;
+			h->oldModuleJ = module->toJson();
+			module->importConfigDialog();
+			h->newModuleJ = module->toJson();
+			APP->history->push(h);
+		}));
 	}
 };
 

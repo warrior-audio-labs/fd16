@@ -48,7 +48,8 @@ This document defines the control names, grouping, and intended tab/navigation o
 
 Note: send outputs are named in the return/send bus group because they belong to the FX loop for that send number.
 
-## Master controls
+## Master / utility controls
+- `Selected channel` (param, Channel 1-16; used by context-menu copy/paste actions)
 - `Master compressor` (param, 0-100%, default 0/off; one-knob leveling/comp)
 - `Master warmth drive` (param, 0-100%, default 0/off)
 - `Master level` (param)
@@ -73,9 +74,12 @@ Note: send outputs are named in the return/send bus group because they belong to
 - Mute/solo transitions should be smoothed/click-safe.
 
 ## Context menu (module menu)
+- `Copy selected channel settings`
+- `Paste to selected channel settings`
+- `Copy selected channel sends`
+- `Paste to selected channel sends`
 - `Export mixer config (JSON)...`
 - `Import mixer config (JSON)...`
-- (Optional later) `Reset all mixer controls`
 
 ## Accessibility notes
 - No hidden shortcuts required.

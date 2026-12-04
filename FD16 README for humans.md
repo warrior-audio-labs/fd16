@@ -62,9 +62,19 @@ All mixer parameters are planned as standard Rack parameters. That means they ca
 
 ## Saving and moving mixer setups
 
-fd16 will support:
+fd16 supports:
 - Normal VCV Rack patch save/load
 - Export/import of mixer configuration (JSON) so setups can be moved across machines
+
+## Copying channel settings
+
+The module menu includes copy/paste actions for the **Selected channel**:
+- Copy selected channel settings
+- Paste to selected channel settings
+- Copy selected channel sends
+- Paste to selected channel sends
+
+Use the **Selected channel** control to choose which channel to copy from or paste to.
 
 ## Build and testing note (project workflow)
 
