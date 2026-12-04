@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="487.68mm" height="128.5mm" viewBox="0 0 487.68 128.5">
+  <rect width="487.68" height="128.5" fill="#1f1f1f"/>
+  <text x="6" y="8" font-family="Arial, sans-serif" font-size="5" fill="#f0f0f0">fd16</text>
+  <text x="6" y="13" font-family="Arial, sans-serif" font-size="2.5" fill="#cfcfcf">Warrior Audio Labs 16-channel mixer</text>
+
+  <!-- Channel labels -->
+  <g font-family="Arial, sans-serif" font-size="2.2" fill="#d8d8d8">
+    <text x="10" y="20">Ch1</text><text x="44" y="20">Ch2</text><text x="78" y="20">Ch3</text><text x="112" y="20">Ch4</text>
+    <text x="146" y="20">Ch5</text><text x="180" y="20">Ch6</text><text x="214" y="20">Ch7</text><text x="248" y="20">Ch8</text>
+    <text x="10" y="80">Ch9</text><text x="44" y="80">Ch10</text><text x="78" y="80">Ch11</text><text x="112" y="80">Ch12</text>
+    <text x="146" y="80">Ch13</text><text x="180" y="80">Ch14</text><text x="214" y="80">Ch15</text><text x="248" y="80">Ch16</text>
+  </g>
+
+  <g font-family="Arial, sans-serif" font-size="2" fill="#bdbdbd">
+    <text x="292" y="20">Ret1</text><text x="336" y="20">Ret2</text><text x="380" y="20">Ret3</text><text x="424" y="20">Ret4</text>
+    <text x="320" y="100">Master</text>
+  </g>
+</svg>

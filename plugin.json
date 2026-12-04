@@ -1,0 +1,26 @@
+{
+  "slug": "fd16",
+  "name": "fd16",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "brand": "Warrior Audio Labs",
+  "author": "Warrior Audio Labs",
+  "authorEmail": "",
+  "authorUrl": "",
+  "pluginUrl": "",
+  "manualUrl": "",
+  "sourceUrl": "",
+  "donateUrl": "",
+  "changelogUrl": "",
+  "modules": [
+    {
+      "slug": "Fd16",
+      "name": "fd16",
+      "description": "Accessible 16-channel stereo mixer with 4 post-fader FX sends/returns, designed for RackAccess.",
+      "tags": [
+        "Mixer",
+        "Utility"
+      ]
+    }
+  ]
+}

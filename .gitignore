@@ -1,0 +1,13 @@
+# VCV Rack plugin build outputs
+/build/
+/dist/
+/dep/
+/.vscode/
+/.DS_Store
+*.dylib
+*.so
+*.dll
+*.dSYM
+plugin.dll
+plugin.dylib
+plugin.so

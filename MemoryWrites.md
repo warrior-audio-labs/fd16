@@ -47,3 +47,37 @@ Persistent project memory for the agent across sessions. Update this file when d
 
 ### Layout decision
 - Confirmed: controls grouped by channel (not by control type). Each channel/return/master is a contiguous block with consistent internal order.
+
+## 2026-12-04 - Scaffold/buildable skeleton
+
+### Repo setup
+- Initialized Git repo in `/Users/studiomac/Documents/open code projects/fd16/`
+- Initial docs commit: `1d14849` "Initial fd16 design and accessibility docs"
+
+### Scaffold created
+- `plugin.json` (slug/name fd16, brand Warrior Audio Labs, version 0.1.0, GPL-3.0-or-later)
+- `Makefile` (Rack SDK Makefile framework, `RACK_DIR ?= $(HOME)/Rack-SDK`)
+- `src/plugin.hpp`, `src/plugin.cpp`, `src/Fd16.cpp`
+- `res/Fd16.svg` (basic panel)
+- `.gitignore`
+
+### Build status
+- `make -j4 RACK_DIR="$HOME/Rack-SDK"` succeeds (plugin.dylib links).
+- `make dist RACK_DIR="$HOME/Rack-SDK"` succeeds (`dist/fd16-0.1.0-mac-arm64.vcvplugin`).
+- Known warning only: libc++ platform support warning from SDK/toolchain (same as map23).
+
+### Implementation notes (skeleton)
+- Full param/input/output ID scheme added with **contiguous per-channel grouping** (matches accessibility rule).
+- Per-channel params (repeated in order for channels 1-16): pan, level, mute, solo, send 1-4.
+- Per-return params: level, mute.
+- Master: master level.
+- Inputs/outputs grouped by channel/return/master with clear names.
+- Basic DSP implemented: mono-normalled stereo inputs, constant-power pan, solo-in-place, post-fader sends, return mix with mute, master level, click-safe smoothing.
+- Widget/panel are basic placeholders (functional but needs layout refinement for real use).
+
+### Important next fixes/refinements
+- Panel/layout needs proper RackAccess-friendly visual grouping and spacing (current placeholder).
+- Verify tab/order behavior in Rack/RackAccess after layout refinement.
+- Add JSON save/load + export/import config menu.
+- Consider DC blocking / anti-pop details only if needed (currently simple smoothing).
+- Add README/license decisions as needed.
