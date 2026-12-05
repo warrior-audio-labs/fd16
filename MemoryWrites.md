@@ -198,3 +198,14 @@ Persistent project memory for the agent across sessions. Update this file when d
 - Added `GainDbParamQuantity` for level params (channel level, send levels, return level, master level).
 - Internal values remain linear gain (0..2) so patch compatibility is preserved.
 - Display now shows dB (e.g. 0.0 dB at unity, -inf at zero).
+
+## 2026-12-05 - Headroom range change
+
+### User request
+- Channel levels need 90 dB of headroom either way (+90 dB / -90 dB).
+
+### Change
+- Channel/return/master level ranges set to -90 dB .. +90 dB (linear gain min/max updated).
+- Send level ranges set to 0 (silence) .. +90 dB.
+- JSON/import clamps updated to match new ranges.
+- Display remains dB.
