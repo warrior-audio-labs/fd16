@@ -163,3 +163,27 @@ Persistent project memory for the agent across sessions. Update this file when d
 - Return mutes affect wet return only.
 - Master protection default on.
 - Build passes after sweep.
+
+## 2026-12-05 - Test build handoff
+
+### Test build
+- Dist: `/Users/studiomac/Documents/open code projects/fd16/dist/fd16-0.1.0-mac-arm64.vcvplugin`
+- Copied to: `/Users/studiomac/Desktop/test builds/mac/fd16/fd16-mac-arm64.vcvplugin` (no build number in filename, per user request)
+- No clean install performed (per user request).
+
+### Project status
+- fd16 considered code-complete for agreed v1 scope pending end-of-cycle user RackAccess testing.
+- Features: 16 stereo/mono-normalled channels, pan/level/mute/solo, 4 post-fader sends, 4 stereo returns with mute, master compressor (ButterComp2-adapted), master warmth, master level, master mute, master output protection, selected channel copy/paste, JSON save/load + export/import/reset.
+- Key reliability fixes in place (NaN/Inf sanitization, no-op undo prevention, compressor state reset guards).
+
+### Next user focus
+- User will return to MIDI discussions after test build.
+
+## 2026-12-05 - Plugin load bug fix
+
+### Issue
+- VCV Rack did not load fd16. Rack log showed: `Plugin version 0.1.0 does not match Rack ABI version 2`.
+
+### Fix
+- Changed `plugin.json` version from `0.1.0` to `2.0.0` (Rack 2 ABI-compatible).
+- Rebuilt dist and copied fixed package to `/Users/studiomac/Desktop/test builds/mac/fd16/fd16-mac-arm64.vcvplugin`.
