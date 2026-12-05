@@ -543,6 +543,27 @@ struct Fd16 : Module {
 		json_decref(rootJ);
 	}
 
+	void resetMixerConfig() {
+		for (int c = 0; c < CHANNELS; c++) {
+			params[channelParamId(c, CH_PAN)].setValue(0.f);
+			params[channelParamId(c, CH_LEVEL)].setValue(1.f);
+			params[channelParamId(c, CH_MUTE)].setValue(0.f);
+			params[channelParamId(c, CH_SOLO)].setValue(0.f);
+			for (int s = 0; s < SENDS; s++)
+				params[channelSendParamId(c, s)].setValue(0.f);
+		}
+		for (int r = 0; r < RETURNS; r++) {
+			params[returnParamId(r, RET_LEVEL)].setValue(1.f);
+			params[returnParamId(r, RET_MUTE)].setValue(0.f);
+		}
+		params[MASTER_COMPRESSOR_PARAM].setValue(0.f);
+		params[MASTER_WARMTH_PARAM].setValue(0.f);
+		params[MASTER_LEVEL_PARAM].setValue(1.f);
+		params[MASTER_MUTE_PARAM].setValue(0.f);
+		params[MASTER_PROTECTION_PARAM].setValue(1.f);
+		params[SELECTED_CHANNEL_PARAM].setValue(0.f);
+	}
+
 	static inline float applyWarmth(float x, float drive) {
 		if (drive <= 0.0001f)
 			return x;
@@ -668,60 +689,60 @@ struct Fd16Widget : ModuleWidget {
 		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
 		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
 
-		// Layout: 16 channel strips in rows of 8, returns and master on right/bottom area.
+		// Layout: 16 channel strips in 2 rows of 8, returns and master on right.
 		// Group order is preserved by add order: Ch1..Ch16, Ret1..Ret4, Master.
-		const float startX = 10.f;
-		const float startY = 28.f;
+		const float startX = 20.f;
 		const float colW = 34.f;
-		const float rowH = 18.f;
 
 		for (int c = 0; c < Fd16::CHANNELS; c++) {
 			int col = c % 8;
 			int row = c / 8;
 			float x = startX + col * colW;
-			float yBase = startY + row * 150.f;
+			float yBase = (row == 0) ? 24.f : 80.f;
 
 			// Inputs
 			addInput(createInputCentered<PJ301MPort>(Vec(x, yBase), module, Fd16::channelInputId(c, Fd16::CH_IN_LEFT)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, yBase + rowH), module, Fd16::channelInputId(c, Fd16::CH_IN_RIGHT)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, yBase + 8.f), module, Fd16::channelInputId(c, Fd16::CH_IN_RIGHT)));
 
 			// Pan, Level
-			addParam(createParamCentered<RoundSmallBlackKnob>(Vec(x, yBase + rowH * 2 + 6.f), module, Fd16::channelParamId(c, Fd16::CH_PAN)));
-			addParam(createParamCentered<RoundBlackKnob>(Vec(x, yBase + rowH * 3 + 10.f), module, Fd16::channelParamId(c, Fd16::CH_LEVEL)));
+			addParam(createParamCentered<RoundSmallBlackKnob>(Vec(x, yBase + 18.f), module, Fd16::channelParamId(c, Fd16::CH_PAN)));
+			addParam(createParamCentered<RoundBlackKnob>(Vec(x, yBase + 28.f), module, Fd16::channelParamId(c, Fd16::CH_LEVEL)));
 
 			// Mute, Solo
-			addParam(createParamCentered<CKSS>(Vec(x - 7.f, yBase + rowH * 4 + 14.f), module, Fd16::channelParamId(c, Fd16::CH_MUTE)));
-			addParam(createParamCentered<CKSS>(Vec(x + 7.f, yBase + rowH * 4 + 14.f), module, Fd16::channelParamId(c, Fd16::CH_SOLO)));
+			addParam(createParamCentered<CKSS>(Vec(x - 6.f, yBase + 38.f), module, Fd16::channelParamId(c, Fd16::CH_MUTE)));
+			addParam(createParamCentered<CKSS>(Vec(x + 6.f, yBase + 38.f), module, Fd16::channelParamId(c, Fd16::CH_SOLO)));
 
-			// Sends 1-4
+			// Sends 1-4 (compact 2x2)
 			for (int s = 0; s < Fd16::SENDS; s++) {
-				addParam(createParamCentered<Trimpot>(Vec(x, yBase + rowH * 5 + 20.f + s * 14.f), module, Fd16::Fd16::channelSendParamId(c, s)));
+				float sx = x + ((s % 2) == 0 ? -6.f : 6.f);
+				float sy = yBase + 48.f + (s / 2) * 8.f;
+				addParam(createParamCentered<Trimpot>(Vec(sx, sy), module, Fd16::channelSendParamId(c, s)));
 			}
 		}
 
 		// Returns
 		for (int r = 0; r < Fd16::RETURNS; r++) {
-			float x = startX + (8 * colW) + 20.f + r * 44.f;
-			float y = startY;
+			float x = 308.f + r * 36.f;
+			float y = 28.f;
 			addInput(createInputCentered<PJ301MPort>(Vec(x, y), module, Fd16::returnInputId(r, Fd16::RET_IN_LEFT)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, y + rowH), module, Fd16::returnInputId(r, Fd16::RET_IN_RIGHT)));
-			addParam(createParamCentered<RoundBlackKnob>(Vec(x, y + rowH * 2 + 8.f), module, Fd16::returnParamId(r, Fd16::RET_LEVEL)));
-			addParam(createParamCentered<CKSS>(Vec(x, y + rowH * 3 + 12.f), module, Fd16::returnParamId(r, Fd16::RET_MUTE)));
-			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + rowH * 4 + 16.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_LEFT)));
-			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + rowH * 5 + 16.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_RIGHT)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, y + 10.f), module, Fd16::returnInputId(r, Fd16::RET_IN_RIGHT)));
+			addParam(createParamCentered<RoundBlackKnob>(Vec(x, y + 22.f), module, Fd16::returnParamId(r, Fd16::RET_LEVEL)));
+			addParam(createParamCentered<CKSS>(Vec(x, y + 32.f), module, Fd16::returnParamId(r, Fd16::RET_MUTE)));
+			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + 42.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_LEFT)));
+			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + 52.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_RIGHT)));
 		}
 
 		// Master / utility
-		float mx = startX + (8 * colW) + 20.f;
-		float my = 250.f;
-		addParam(createParamCentered<RoundSmallBlackKnob>(Vec(mx - 20.f, my - 30.f), module, Fd16::SELECTED_CHANNEL_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 10.f, my - 20.f), module, Fd16::MASTER_COMPRESSOR_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 50.f, my - 20.f), module, Fd16::MASTER_WARMTH_PARAM));
-		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(mx + 100.f, my - 10.f), module, Fd16::MASTER_LEVEL_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(mx + 140.f, my - 10.f), module, Fd16::MASTER_MUTE_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(mx + 160.f, my - 10.f), module, Fd16::MASTER_PROTECTION_PARAM));
-		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 20.f, my + 40.f), module, Fd16::MASTER_LEFT_OUTPUT));
-		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 100.f, my + 40.f), module, Fd16::MASTER_RIGHT_OUTPUT));
+		float mx = 320.f;
+		float my = 96.f;
+		addParam(createParamCentered<RoundSmallBlackKnob>(Vec(mx, my), module, Fd16::SELECTED_CHANNEL_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 40.f, my), module, Fd16::MASTER_COMPRESSOR_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 80.f, my), module, Fd16::MASTER_WARMTH_PARAM));
+		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(mx + 125.f, my), module, Fd16::MASTER_LEVEL_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(mx + 155.f, my), module, Fd16::MASTER_MUTE_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(mx + 175.f, my), module, Fd16::MASTER_PROTECTION_PARAM));
+		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 60.f, my + 20.f), module, Fd16::MASTER_LEFT_OUTPUT));
+		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 110.f, my + 20.f), module, Fd16::MASTER_RIGHT_OUTPUT));
 	}
 
 	void appendContextMenu(Menu* menu) override {
@@ -767,6 +788,16 @@ struct Fd16Widget : ModuleWidget {
 			h->moduleId = module->id;
 			h->oldModuleJ = module->toJson();
 			module->importConfigDialog();
+			h->newModuleJ = module->toJson();
+			APP->history->push(h);
+		}));
+
+		menu->addChild(new MenuSeparator);
+		menu->addChild(createMenuItem("Reset mixer config", "", [=]() {
+			history::ModuleChange* h = new history::ModuleChange;
+			h->moduleId = module->id;
+			h->oldModuleJ = module->toJson();
+			module->resetMixerConfig();
 			h->newModuleJ = module->toJson();
 			APP->history->push(h);
 		}));

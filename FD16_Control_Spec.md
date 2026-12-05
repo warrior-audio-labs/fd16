@@ -82,6 +82,7 @@ Note: send outputs are named in the return/send bus group because they belong to
 - `Paste to selected channel sends`
 - `Export mixer config (JSON)...`
 - `Import mixer config (JSON)...`
+- `Reset mixer config`
 
 ## Accessibility notes
 - No hidden shortcuts required.
