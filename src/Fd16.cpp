@@ -170,14 +170,14 @@ struct Fd16 : Module {
 		bool l = leftIn.isConnected();
 		bool r = rightIn.isConnected();
 		if (l && r) {
-			left = leftIn.getVoltage();
-			right = rightIn.getVoltage();
+			left = sanitize(leftIn.getVoltage());
+			right = sanitize(rightIn.getVoltage());
 		}
 		else if (l) {
-			left = right = leftIn.getVoltage();
+			left = right = sanitize(leftIn.getVoltage());
 		}
 		else if (r) {
-			left = right = rightIn.getVoltage();
+			left = right = sanitize(rightIn.getVoltage());
 		}
 		else {
 			left = right = 0.f;
@@ -197,9 +197,10 @@ struct Fd16 : Module {
 	inline void processMasterCompressor(float& left, float& right, float amount, float sampleRate) {
 		if (amount <= 0.0001f)
 			return;
+		double sr = (sampleRate > 0.f) ? sampleRate : 44100.f;
 		double overallscale = 1.0;
 		overallscale /= 44100.0;
-		overallscale *= sampleRate;
+		overallscale *= sr;
 
 		// Adapted from Airwindows ButterComp2 (Chris Johnson, MIT license).
 		// One-knob mapping: amount drives compression; default 0 = off.
@@ -321,8 +322,19 @@ struct Fd16 : Module {
 		inputSampleR *= totalmultiplierR;
 		inputSampleR /= outputgain;
 
-		if (!std::isfinite(inputSampleL)) inputSampleL = 0.0;
-		if (!std::isfinite(inputSampleR)) inputSampleR = 0.0;
+		if (!std::isfinite(inputSampleL) || !std::isfinite(inputSampleR)
+			|| !std::isfinite(totalmultiplierL) || !std::isfinite(totalmultiplierR)
+			|| !std::isfinite(compTargetposL) || !std::isfinite(compTargetnegL)
+			|| !std::isfinite(compTargetposR) || !std::isfinite(compTargetnegR)) {
+			compControlAposL = compControlAnegL = compControlBposL = compControlBnegL = 1.0;
+			compControlAposR = compControlAnegR = compControlBposR = compControlBnegR = 1.0;
+			compTargetposL = compTargetnegL = compTargetposR = compTargetnegR = 1.0;
+			compLastOutputL = compLastOutputR = 0.0;
+			compFlip = false;
+			left = 0.f;
+			right = 0.f;
+			return;
+		}
 
 		compLastOutputL = inputSampleL;
 		compLastOutputR = inputSampleR;
@@ -516,22 +528,22 @@ struct Fd16 : Module {
 		json_decref(rootJ);
 	}
 
-	void importConfigDialog() {
+	bool importConfigDialog() {
 		char* path = osdialog_file(OSDIALOG_OPEN, NULL, NULL, NULL);
 		if (!path)
-			return;
+			return false;
 		json_error_t error;
 		json_t* rootJ = json_load_file(path, 0, &error);
 		free(path);
 		if (!rootJ)
-			return;
+			return false;
 
 		json_t* pluginJ = json_object_get(rootJ, "plugin");
 		json_t* moduleJ = json_object_get(rootJ, "module");
 		if (!(pluginJ && json_is_string(pluginJ) && std::strcmp(json_string_value(pluginJ), "fd16") == 0 &&
 			moduleJ && json_is_string(moduleJ) && std::strcmp(json_string_value(moduleJ), "fd16") == 0)) {
 			json_decref(rootJ);
-			return;
+			return false;
 		}
 
 		json_t* dataJ = json_object_get(rootJ, "data");
@@ -541,6 +553,15 @@ struct Fd16 : Module {
 			dataFromJson(rootJ); // allow raw module state too
 
 		json_decref(rootJ);
+		return true;
+	}
+
+	void resetCompressorState() {
+		compControlAposL = compControlAnegL = compControlBposL = compControlBnegL = 1.0;
+		compControlAposR = compControlAnegR = compControlBposR = compControlBnegR = 1.0;
+		compTargetposL = compTargetnegL = compTargetposR = compTargetnegR = 1.0;
+		compLastOutputL = compLastOutputR = 0.0;
+		compFlip = false;
 	}
 
 	void resetMixerConfig() {
@@ -562,6 +583,11 @@ struct Fd16 : Module {
 		params[MASTER_MUTE_PARAM].setValue(0.f);
 		params[MASTER_PROTECTION_PARAM].setValue(1.f);
 		params[SELECTED_CHANNEL_PARAM].setValue(0.f);
+		resetCompressorState();
+	}
+
+	static inline float sanitize(float x) {
+		return std::isfinite(x) ? x : 0.f;
 	}
 
 	static inline float applyWarmth(float x, float drive) {
@@ -674,6 +700,8 @@ struct Fd16 : Module {
 			outR = 10.f * std::tanh(outR / 10.f);
 		}
 
+		outL = sanitize(outL);
+		outR = sanitize(outR);
 		outputs[MASTER_LEFT_OUTPUT].setVoltage(outL);
 		outputs[MASTER_RIGHT_OUTPUT].setVoltage(outR);
 	}
@@ -758,6 +786,8 @@ struct Fd16Widget : ModuleWidget {
 		}));
 
 		menu->addChild(createMenuItem("Paste to selected channel settings", "", [=]() {
+			if (!module->channelClipboardHasData)
+				return;
 			history::ModuleChange* h = new history::ModuleChange;
 			h->moduleId = module->id;
 			h->oldModuleJ = module->toJson();
@@ -771,6 +801,8 @@ struct Fd16Widget : ModuleWidget {
 		}));
 
 		menu->addChild(createMenuItem("Paste to selected channel sends", "", [=]() {
+			if (!module->sendClipboardHasData)
+				return;
 			history::ModuleChange* h = new history::ModuleChange;
 			h->moduleId = module->id;
 			h->oldModuleJ = module->toJson();
@@ -784,10 +816,15 @@ struct Fd16Widget : ModuleWidget {
 			module->exportConfigDialog();
 		}));
 		menu->addChild(createMenuItem("Import mixer config (JSON)...", "", [=]() {
+			json_t* oldJ = module->toJson();
+			bool ok = module->importConfigDialog();
+			if (!ok) {
+				json_decref(oldJ);
+				return;
+			}
 			history::ModuleChange* h = new history::ModuleChange;
 			h->moduleId = module->id;
-			h->oldModuleJ = module->toJson();
-			module->importConfigDialog();
+			h->oldModuleJ = oldJ;
 			h->newModuleJ = module->toJson();
 			APP->history->push(h);
 		}));

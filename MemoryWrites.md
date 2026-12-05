@@ -144,3 +144,22 @@ Persistent project memory for the agent across sessions. Update this file when d
 - JSON save/load + export/import + copy/paste/reset implemented.
 - Builds and dist succeed.
 - Not runtime-tested by user yet (end-of-cycle testing).
+
+## 2026-12-04 - Bug sweep / reliability pass
+
+### Fixes made
+- Import/export menu: no undo history entry pushed when import is canceled/invalid.
+- Copy/paste menu: no undo history entry pushed when there is no clipboard data to paste.
+- Added NaN/Inf sanitization for audio inputs and final master outputs.
+- Added compressor state sanity reset if non-finite values are detected.
+- Added sample-rate guard in compressor (fallback to 44100 if invalid).
+- Reset mixer config now also resets compressor internal state.
+
+### Checks performed
+- Param/port IDs are contiguous and grouped (channels 1-16, returns 1-4, master, selected channel).
+- All user-facing controls are standard Rack params/ports/menu items with explicit names.
+- Mute/solo logic: mute wins; solo-in-place when any solo active.
+- Post-fader sends verified in code path.
+- Return mutes affect wet return only.
+- Master protection default on.
+- Build passes after sweep.
