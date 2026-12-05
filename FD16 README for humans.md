@@ -44,6 +44,7 @@ fd16 has one stereo master bus:
 - **Master warmth drive** (default off) to add gentle character
 - **Master level**
 - **Master mute**
+- **Master output protection** (default on, gentle overload safety)
 - **Master left output**
 - **Master right output**
 

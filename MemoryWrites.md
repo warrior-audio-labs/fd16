@@ -125,3 +125,10 @@ Persistent project memory for the agent across sessions. Update this file when d
 - Widget add order follows grouped channel/return/master order.
 - Names are explicit (channel/return/master numbered).
 - Panel is still a functional placeholder (visual refinement can follow after user testing), but controls are grouped and standard Rack widgets.
+
+## 2026-12-04 - Master overload protection
+
+### Added
+- `Master output protection` param (default on).
+- Gentle soft-limit on master outputs using `10 * tanh(x/10)` when enabled.
+- Saved in patch JSON and export/import config.
