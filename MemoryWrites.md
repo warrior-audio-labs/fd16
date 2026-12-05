@@ -169,6 +169,7 @@ Persistent project memory for the agent across sessions. Update this file when d
 ### Test build
 - Dist: `/Users/studiomac/Documents/open code projects/fd16/dist/fd16-0.1.0-mac-arm64.vcvplugin`
 - Copied to: `/Users/studiomac/Desktop/test builds/mac/fd16/fd16-mac-arm64.vcvplugin` (no build number in filename, per user request)
+- Updated build copied after dB display fix (2026-12-05).
 - No clean install performed (per user request).
 
 ### Project status
