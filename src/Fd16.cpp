@@ -10,6 +10,30 @@ struct Fd16 : Module {
 			return string::f("Channel %d", clamp(v, 1, CHANNELS));
 		}
 	};
+
+	struct GainDbParamQuantity : ParamQuantity {
+		float getDisplayValue() override {
+			float v = getValue();
+			if (v <= 0.00001f)
+				return -120.f;
+			return 20.f * std::log10(v);
+		}
+		void setDisplayValue(float displayValue) override {
+			if (displayValue <= -120.f)
+				setValue(0.f);
+			else
+				setValue(std::pow(10.f, displayValue / 20.f));
+		}
+		std::string getUnit() override {
+			return " dB";
+		}
+		std::string getDisplayValueString() override {
+			float v = getValue();
+			if (v <= 0.00001f)
+				return "-inf";
+			return string::f("%.1f", 20.f * std::log10(v));
+		}
+	};
 	static constexpr int CHANNELS = 16;
 	static constexpr int RETURNS = 4;
 	static constexpr int SENDS = 4;
@@ -130,12 +154,12 @@ struct Fd16 : Module {
 		for (int c = 0; c < CHANNELS; c++) {
 			int n = c + 1;
 			configParam(channelParamId(c, CH_PAN), -1.f, 1.f, 0.f, string::f("Channel %d pan", n), "", 0.f, 1.f);
-			configParam(channelParamId(c, CH_LEVEL), 0.f, 2.f, 1.f, string::f("Channel %d level", n), "", 0.f, 100.f, 0.f);
+			configParam<GainDbParamQuantity>(channelParamId(c, CH_LEVEL), 0.f, 2.f, 1.f, string::f("Channel %d level", n));
 			configSwitch(channelParamId(c, CH_MUTE), 0.f, 1.f, 0.f, string::f("Channel %d mute", n), {"Off", "On"});
 			configSwitch(channelParamId(c, CH_SOLO), 0.f, 1.f, 0.f, string::f("Channel %d solo", n), {"Off", "On"});
 
 			for (int s = 0; s < SENDS; s++) {
-				configParam(channelSendParamId(c, s), 0.f, 2.f, 0.f, string::f("Channel %d send %d level", n, s + 1), "", 0.f, 100.f, 0.f);
+				configParam<GainDbParamQuantity>(channelSendParamId(c, s), 0.f, 2.f, 0.f, string::f("Channel %d send %d level", n, s + 1));
 			}
 
 			configInput(channelInputId(c, CH_IN_LEFT), string::f("Channel %d left/mono input", n));
@@ -146,7 +170,7 @@ struct Fd16 : Module {
 
 		for (int r = 0; r < RETURNS; r++) {
 			int n = r + 1;
-			configParam(returnParamId(r, RET_LEVEL), 0.f, 2.f, 1.f, string::f("Return %d level", n), "", 0.f, 100.f, 0.f);
+			configParam<GainDbParamQuantity>(returnParamId(r, RET_LEVEL), 0.f, 2.f, 1.f, string::f("Return %d level", n));
 			configSwitch(returnParamId(r, RET_MUTE), 0.f, 1.f, 0.f, string::f("Return %d mute", n), {"Off", "On"});
 			configInput(returnInputId(r, RET_IN_LEFT), string::f("Return %d left/mono input", n));
 			configInput(returnInputId(r, RET_IN_RIGHT), string::f("Return %d right input", n));
@@ -157,7 +181,7 @@ struct Fd16 : Module {
 
 		configParam(MASTER_COMPRESSOR_PARAM, 0.f, 1.f, 0.f, "Master compressor", "%", 0.f, 100.f);
 		configParam(MASTER_WARMTH_PARAM, 0.f, 1.f, 0.f, "Master warmth drive", "%", 0.f, 100.f);
-		configParam(MASTER_LEVEL_PARAM, 0.f, 2.f, 1.f, "Master level", "", 0.f, 100.f, 0.f);
+		configParam<GainDbParamQuantity>(MASTER_LEVEL_PARAM, 0.f, 2.f, 1.f, "Master level");
 		configSwitch(MASTER_MUTE_PARAM, 0.f, 1.f, 0.f, "Master mute", {"Off", "On"});
 		configSwitch(MASTER_PROTECTION_PARAM, 0.f, 1.f, 1.f, "Master output protection", {"Off", "On"});
 		configParam<SelectedChannelQuantity>(SELECTED_CHANNEL_PARAM, 0.f, CHANNELS - 1, 0.f, "Selected channel");
