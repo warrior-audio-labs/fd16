@@ -132,3 +132,15 @@ Persistent project memory for the agent across sessions. Update this file when d
 - `Master output protection` param (default on).
 - Gentle soft-limit on master outputs using `10 * tanh(x/10)` when enabled.
 - Saved in patch JSON and export/import config.
+
+## 2026-12-04 - Reset action and layout polish
+
+### Added
+- Module menu: `Reset mixer config` (resets channels/returns/master/selected channel to defaults, with undo history).
+- Panel/layout polished (clearer grouped sections and aligned control positions; still simple/functional).
+
+### Current code status
+- Core mixer + FX sends/returns + master compressor/warmth/mute/protection implemented.
+- JSON save/load + export/import + copy/paste/reset implemented.
+- Builds and dist succeed.
+- Not runtime-tested by user yet (end-of-cycle testing).
