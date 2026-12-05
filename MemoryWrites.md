@@ -187,3 +187,13 @@ Persistent project memory for the agent across sessions. Update this file when d
 ### Fix
 - Changed `plugin.json` version from `0.1.0` to `2.0.0` (Rack 2 ABI-compatible).
 - Rebuilt dist and copied fixed package to `/Users/studiomac/Desktop/test builds/mac/fd16/fd16-mac-arm64.vcvplugin`.
+
+## 2026-12-05 - Level display fix
+
+### Issue
+- Channel/return/master/send levels displayed as percent-style scaling (0-200%), which was confusing.
+
+### Fix
+- Added `GainDbParamQuantity` for level params (channel level, send levels, return level, master level).
+- Internal values remain linear gain (0..2) so patch compatibility is preserved.
+- Display now shows dB (e.g. 0.0 dB at unity, -inf at zero).
