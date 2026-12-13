@@ -1,4 +1,5 @@
 #include "plugin.hpp"
+#include "Fd16ExpanderMessages.hpp"
 #include <osdialog.h>
 #include <cstdio>
 #include <cstring>
@@ -13,25 +14,31 @@ struct Fd16 : Module {
 
 	struct GainDbParamQuantity : ParamQuantity {
 		float getDisplayValue() override {
-			float v = getValue();
-			if (v <= 0.00001f)
-				return -120.f;
-			return 20.f * std::log10(v);
+			return getValue();
 		}
 		void setDisplayValue(float displayValue) override {
-			if (displayValue <= -120.f)
-				setValue(getMinValue());
-			else
-				setValue(clamp(std::pow(10.f, displayValue / 20.f), getMinValue(), getMaxValue()));
+			setValue(clamp(displayValue, getMinValue(), getMaxValue()));
 		}
 		std::string getUnit() override {
 			return " dB";
 		}
 		std::string getDisplayValueString() override {
 			float v = getValue();
-			if (v <= 0.00001f)
+			if (v <= getMinValue() + 0.01f)
 				return "-inf";
-			return string::f("%.1f", 20.f * std::log10(v));
+			return string::f("%.1f", v);
+		}
+	};
+
+	struct PanParamQuantity : ParamQuantity {
+		std::string getDisplayValueString() override {
+			float v = clamp(getValue(), -1.f, 1.f);
+			int pct = (int) std::round(std::fabs(v) * 100.f);
+			if (pct <= 0)
+				return "Center";
+			if (v < 0.f)
+				return string::f("%d%% left", pct);
+			return string::f("%d%% right", pct);
 		}
 	};
 	static constexpr int CHANNELS = 16;
@@ -66,7 +73,23 @@ struct Fd16 : Module {
 	static constexpr int MASTER_MUTE_PARAM = MASTER_LEVEL_PARAM + 1;
 	static constexpr int MASTER_PROTECTION_PARAM = MASTER_MUTE_PARAM + 1;
 	static constexpr int SELECTED_CHANNEL_PARAM = MASTER_PROTECTION_PARAM + 1;
-	static constexpr int NUM_PARAMS = SELECTED_CHANNEL_PARAM + 1;
+	static constexpr int POLY_RECORD_MODE_PARAM = SELECTED_CHANNEL_PARAM + 1;
+	// Channel groups (appended 2026-12-11): 4 groups x (Level, Mute, Solo).
+	static constexpr int GROUP1_LEVEL_PARAM = POLY_RECORD_MODE_PARAM + 1;
+	static constexpr int GROUP1_MUTE_PARAM = GROUP1_LEVEL_PARAM + 1;
+	static constexpr int GROUP1_SOLO_PARAM = GROUP1_MUTE_PARAM + 1;
+	static constexpr int GROUP2_LEVEL_PARAM = GROUP1_SOLO_PARAM + 1;
+	static constexpr int GROUP2_MUTE_PARAM = GROUP2_LEVEL_PARAM + 1;
+	static constexpr int GROUP2_SOLO_PARAM = GROUP2_MUTE_PARAM + 1;
+	static constexpr int GROUP3_LEVEL_PARAM = GROUP2_SOLO_PARAM + 1;
+	static constexpr int GROUP3_MUTE_PARAM = GROUP3_LEVEL_PARAM + 1;
+	static constexpr int GROUP3_SOLO_PARAM = GROUP3_MUTE_PARAM + 1;
+	static constexpr int GROUP4_LEVEL_PARAM = GROUP3_SOLO_PARAM + 1;
+	static constexpr int GROUP4_MUTE_PARAM = GROUP4_LEVEL_PARAM + 1;
+	static constexpr int GROUP4_SOLO_PARAM = GROUP4_MUTE_PARAM + 1;
+	static constexpr int NUM_PARAMS = GROUP4_SOLO_PARAM + 1;
+	static constexpr int GROUP_COUNT = 4;
+	static constexpr int TOTAL_CHANNELS = CHANNELS + 16; // main 1-16 + expander 17-32
 
 	static constexpr int channelParamId(int channel, int param) {
 		return CHANNEL_PARAMS_BASE + channel * CH_PARAM_COUNT + param;
@@ -100,19 +123,29 @@ struct Fd16 : Module {
 		return RETURN_INPUTS_BASE + ret * RET_INPUT_COUNT + input;
 	}
 
-	// Outputs: send outputs grouped by return, then master
+	// Outputs: send outputs grouped by return, then master, then per-channel direct outs
 	enum ReturnOutput {
 		RET_OUT_SEND_LEFT = 0,
 		RET_OUT_SEND_RIGHT,
 		RET_OUTPUT_COUNT
 	};
+	enum ChannelOutput {
+		CH_OUT_LEFT = 0,
+		CH_OUT_RIGHT,
+		CH_OUTPUT_COUNT
+	};
 	static constexpr int SEND_OUTPUTS_BASE = 0;
 	static constexpr int MASTER_LEFT_OUTPUT = SEND_OUTPUTS_BASE + RETURNS * RET_OUTPUT_COUNT;
 	static constexpr int MASTER_RIGHT_OUTPUT = MASTER_LEFT_OUTPUT + 1;
-	static constexpr int NUM_OUTPUTS = MASTER_RIGHT_OUTPUT + 1;
+	static constexpr int CHANNEL_DIRECT_OUTPUTS_BASE = MASTER_RIGHT_OUTPUT + 1;
+	static constexpr int POLY_RECORD_OUTPUT = CHANNEL_DIRECT_OUTPUTS_BASE + CHANNELS * CH_OUTPUT_COUNT;
+	static constexpr int NUM_OUTPUTS = POLY_RECORD_OUTPUT + 1;
 
 	static constexpr int returnOutputId(int ret, int output) {
 		return SEND_OUTPUTS_BASE + ret * RET_OUTPUT_COUNT + output;
+	}
+	static constexpr int channelDirectOutputId(int channel, int output) {
+		return CHANNEL_DIRECT_OUTPUTS_BASE + channel * CH_OUTPUT_COUNT + output;
 	}
 
 	enum LightIds {
@@ -123,6 +156,16 @@ struct Fd16 : Module {
 	float channelGainSmooth[CHANNELS] = {};
 	float returnGainSmooth[RETURNS] = {};
 	float masterGainSmooth = 1.f;
+
+	enum PolyRecordMode {
+		POLY_REC_OFF = 0,
+		POLY_REC_MASTER_STEREO,
+		POLY_REC_STEMS_1_16,
+		POLY_REC_RETURNS_ONLY,
+		POLY_REC_MASTER_STEMS_RETURNS,
+		POLY_REC_MODE_COUNT
+	};
+	int polyRecordMode = POLY_REC_STEMS_1_16;
 
 	// Master compressor state (adapted from Airwindows ButterComp2 by Chris Johnson, MIT license)
 	// Source reference: https://github.com/airwindows/airwindows (ButterComp2)
@@ -143,6 +186,12 @@ struct Fd16 : Module {
 		float sends[SENDS] = {0.f, 0.f, 0.f, 0.f};
 	};
 
+	std::string channelNames[CHANNELS];
+	int groupAssign[TOTAL_CHANNELS] = {}; // 0 none, 1-4 = Group 1-4 (all 32 channels)
+	bool renamePending = false;
+	int renamePendingChannel = -1;
+	std::string renamePendingText;
+	rack::WeakPtr<ui::TextField> renameFieldPtr;
 	ChannelSettings channelClipboard;
 	bool channelClipboardHasData = false;
 	float sendClipboard[SENDS] = {0.f, 0.f, 0.f, 0.f};
@@ -153,24 +202,26 @@ struct Fd16 : Module {
 
 		for (int c = 0; c < CHANNELS; c++) {
 			int n = c + 1;
-			configParam(channelParamId(c, CH_PAN), -1.f, 1.f, 0.f, string::f("Channel %d pan", n), "", 0.f, 1.f);
-			configParam<GainDbParamQuantity>(channelParamId(c, CH_LEVEL), std::pow(10.f, -90.f / 20.f), std::pow(10.f, 90.f / 20.f), 1.f, string::f("Channel %d level", n));
+			configParam<PanParamQuantity>(channelParamId(c, CH_PAN), -1.f, 1.f, 0.f, string::f("Channel %d pan", n));
+			configParam<GainDbParamQuantity>(channelParamId(c, CH_LEVEL), -90.f, 90.f, 0.f, string::f("Channel %d level", n));
 			configSwitch(channelParamId(c, CH_MUTE), 0.f, 1.f, 0.f, string::f("Channel %d mute", n), {"Off", "On"});
 			configSwitch(channelParamId(c, CH_SOLO), 0.f, 1.f, 0.f, string::f("Channel %d solo", n), {"Off", "On"});
 
 			for (int s = 0; s < SENDS; s++) {
-				configParam<GainDbParamQuantity>(channelSendParamId(c, s), 0.f, std::pow(10.f, 90.f / 20.f), 0.f, string::f("Channel %d send %d level", n, s + 1));
+				configParam<GainDbParamQuantity>(channelSendParamId(c, s), -90.f, 90.f, -90.f, string::f("Channel %d send %d level", n, s + 1));
 			}
 
 			configInput(channelInputId(c, CH_IN_LEFT), string::f("Channel %d left/mono input", n));
 			configInput(channelInputId(c, CH_IN_RIGHT), string::f("Channel %d right input", n));
+			configOutput(channelDirectOutputId(c, CH_OUT_LEFT), string::f("Channel %d direct left output", n));
+			configOutput(channelDirectOutputId(c, CH_OUT_RIGHT), string::f("Channel %d direct right output", n));
 
 			channelGainSmooth[c] = 1.f;
 		}
 
 		for (int r = 0; r < RETURNS; r++) {
 			int n = r + 1;
-			configParam<GainDbParamQuantity>(returnParamId(r, RET_LEVEL), std::pow(10.f, -90.f / 20.f), std::pow(10.f, 90.f / 20.f), 1.f, string::f("Return %d level", n));
+			configParam<GainDbParamQuantity>(returnParamId(r, RET_LEVEL), -90.f, 90.f, 0.f, string::f("Return %d level", n));
 			configSwitch(returnParamId(r, RET_MUTE), 0.f, 1.f, 0.f, string::f("Return %d mute", n), {"Off", "On"});
 			configInput(returnInputId(r, RET_IN_LEFT), string::f("Return %d left/mono input", n));
 			configInput(returnInputId(r, RET_IN_RIGHT), string::f("Return %d right input", n));
@@ -181,13 +232,44 @@ struct Fd16 : Module {
 
 		configParam(MASTER_COMPRESSOR_PARAM, 0.f, 1.f, 0.f, "Master compressor", "%", 0.f, 100.f);
 		configParam(MASTER_WARMTH_PARAM, 0.f, 1.f, 0.f, "Master warmth drive", "%", 0.f, 100.f);
-		configParam<GainDbParamQuantity>(MASTER_LEVEL_PARAM, std::pow(10.f, -90.f / 20.f), std::pow(10.f, 90.f / 20.f), 1.f, "Master level");
+		configParam<GainDbParamQuantity>(MASTER_LEVEL_PARAM, -90.f, 90.f, 0.f, "Master level");
 		configSwitch(MASTER_MUTE_PARAM, 0.f, 1.f, 0.f, "Master mute", {"Off", "On"});
 		configSwitch(MASTER_PROTECTION_PARAM, 0.f, 1.f, 1.f, "Master output protection", {"Off", "On"});
-		configParam<SelectedChannelQuantity>(SELECTED_CHANNEL_PARAM, 0.f, CHANNELS - 1, 0.f, "Selected channel");
+		configParam<SelectedChannelQuantity>(SELECTED_CHANNEL_PARAM, 0.f, CHANNELS - 1, 0.f, "Selected channel for copy/paste");
 		paramQuantities[SELECTED_CHANNEL_PARAM]->snapEnabled = true;
+		configSwitch(POLY_RECORD_MODE_PARAM, 0.f, (float) (POLY_REC_MODE_COUNT - 1), (float) POLY_REC_STEMS_1_16, "Polyphonic recording mode", {"Off", "Stereo Master Mix only", "1-16 stems", "Returns only", "Master, stems, and returns"});
+		paramQuantities[POLY_RECORD_MODE_PARAM]->snapEnabled = true;
+		for (int g = 1; g <= GROUP_COUNT; g++) {
+			configParam<GainDbParamQuantity>(groupLevelParamId(g), -90.f, 12.f, 0.f, string::f("Group %d level", g));
+			configSwitch(groupMuteParamId(g), 0.f, 1.f, 0.f, string::f("Group %d mute", g), {"Off", "On"});
+			configSwitch(groupSoloParamId(g), 0.f, 1.f, 0.f, string::f("Group %d solo", g), {"Off", "On"});
+		}
 		configOutput(MASTER_LEFT_OUTPUT, "Master left output");
 		configOutput(MASTER_RIGHT_OUTPUT, "Master right output");
+		configOutput(POLY_RECORD_OUTPUT, "Polyphonic recording out");
+		refreshChannelPortNames();
+
+		// Expander message buffers (expander writes producer, we read consumer).
+		rightExpander.producerMessage = new Fd16ExpToMainMsg();
+		rightExpander.consumerMessage = new Fd16ExpToMainMsg();
+	}
+
+	void onReset(const Module::ResetEvent& e) override {
+		Module::onReset(e);
+		for (int c = 0; c < CHANNELS; c++)
+			channelNames[c].clear();
+		refreshChannelPortNames();
+	}
+
+	void onReset() override {
+		Module::onReset();
+		for (int c = 0; c < TOTAL_CHANNELS; c++)
+			groupAssign[c] = 0;
+	}
+
+	~Fd16() {
+		delete (Fd16ExpToMainMsg*) rightExpander.producerMessage;
+		delete (Fd16ExpToMainMsg*) rightExpander.consumerMessage;
 	}
 
 	static inline void readStereoInput(Input& leftIn, Input& rightIn, float& left, float& right) {
@@ -372,6 +454,97 @@ struct Fd16 : Module {
 		return clamp((int) std::round(params[SELECTED_CHANNEL_PARAM].getValue()), 0, CHANNELS - 1);
 	}
 
+	static int groupLevelParamId(int g) { return GROUP1_LEVEL_PARAM + (g - 1) * 3; }
+	static int groupMuteParamId(int g) { return GROUP1_LEVEL_PARAM + (g - 1) * 3 + 1; }
+	static int groupSoloParamId(int g) { return GROUP1_LEVEL_PARAM + (g - 1) * 3 + 2; }
+	float groupLevelGain(int g) {
+		if (g < 1 || g > GROUP_COUNT)
+			return 1.f;
+		float db = sanitize(params[groupLevelParamId(g)].getValue());
+		return (db <= -90.f) ? 0.f : std::pow(10.f, db / 20.f);
+	}
+	bool groupIsMuted(int g) {
+		return g >= 1 && g <= GROUP_COUNT && params[groupMuteParamId(g)].getValue() > 0.5f;
+	}
+	bool groupIsSolo(int g) {
+		return g >= 1 && g <= GROUP_COUNT && params[groupSoloParamId(g)].getValue() > 0.5f;
+	}
+	int groupMemberCount(int g) {
+		int n = 0;
+		for (int c = 0; c < TOTAL_CHANNELS; c++)
+			if (groupAssign[c] == g)
+				n++;
+		return n;
+	}
+	bool anyGroupSoloActive() {
+		for (int g = 1; g <= GROUP_COUNT; g++)
+			if (groupIsSolo(g) && groupMemberCount(g) > 0)
+				return true;
+		return false;
+	}
+
+	static std::string sanitizeChannelName(const std::string& raw) {
+		std::string cleaned;
+		for (char ch : raw) {
+			unsigned char uc = (unsigned char)ch;
+			if (uc < 32 || uc == 127)
+				continue;
+			cleaned.push_back(ch);
+		}
+		size_t a = 0;
+		while (a < cleaned.size() && std::isspace((unsigned char)cleaned[a])) a++;
+		size_t b = cleaned.size();
+		while (b > a && std::isspace((unsigned char)cleaned[b - 1])) b--;
+		cleaned = cleaned.substr(a, b - a);
+		if (cleaned.size() > 48) {
+			cleaned.resize(48);
+			while (!cleaned.empty() && std::isspace((unsigned char)cleaned.back()))
+				cleaned.pop_back();
+		}
+		return cleaned;
+	}
+	std::string defaultChannelInputName(int c, int kind) {
+		int n = c + 1;
+		return (kind == CH_IN_LEFT)
+			? string::f("Channel %d left/mono input", n)
+			: string::f("Channel %d right input", n);
+	}
+	std::string defaultChannelOutputName(int c, int kind) {
+		int n = c + 1;
+		return (kind == CH_OUT_LEFT)
+			? string::f("Channel %d direct left output", n)
+			: string::f("Channel %d direct right output", n);
+	}
+	void refreshChannelPortNames() {
+		for (int c = 0; c < CHANNELS; c++) {
+			std::string suffix = channelNames[c].empty() ? "" : (": " + channelNames[c]);
+			if (auto* info = getInputInfo(channelInputId(c, CH_IN_LEFT)))
+				info->name = defaultChannelInputName(c, CH_IN_LEFT) + suffix;
+			if (auto* info = getInputInfo(channelInputId(c, CH_IN_RIGHT)))
+				info->name = defaultChannelInputName(c, CH_IN_RIGHT) + suffix;
+			if (auto* info = getOutputInfo(channelDirectOutputId(c, CH_OUT_LEFT)))
+				info->name = defaultChannelOutputName(c, CH_OUT_LEFT) + suffix;
+			if (auto* info = getOutputInfo(channelDirectOutputId(c, CH_OUT_RIGHT)))
+				info->name = defaultChannelOutputName(c, CH_OUT_RIGHT) + suffix;
+		}
+	}
+	void commitChannelRename(int c, const std::string& raw) {
+		if (c < 0 || c >= CHANNELS)
+			return;
+		std::string n = sanitizeChannelName(raw);
+		if (n == channelNames[c])
+			return;
+		json_t* oldJ = toJson();
+		channelNames[c] = n;
+		refreshChannelPortNames();
+		history::ModuleChange* h = new history::ModuleChange;
+		h->name = "rename channel";
+		h->moduleId = id;
+		h->oldModuleJ = oldJ;
+		h->newModuleJ = toJson();
+		APP->history->push(h);
+	}
+
 	ChannelSettings getChannelSettings(int c) {
 		ChannelSettings s;
 		if (c < 0 || c >= CHANNELS)
@@ -385,15 +558,23 @@ struct Fd16 : Module {
 		return s;
 	}
 
-	void setChannelSettings(int c, const ChannelSettings& s) {
+	static float gainToDb(float gain) {
+		if (gain <= 0.0000316227766f) return -90.f;
+		return clamp(20.f * std::log10(gain), -90.f, 90.f);
+	}
+
+	void setChannelSettings(int c, const ChannelSettings& s, bool valuesAreGain = false) {
 		if (c < 0 || c >= CHANNELS)
 			return;
 		params[channelParamId(c, CH_PAN)].setValue(clamp(s.pan, -1.f, 1.f));
-		params[channelParamId(c, CH_LEVEL)].setValue(clamp(s.level, std::pow(10.f, -90.f / 20.f), std::pow(10.f, 90.f / 20.f)));
+		float levelDb = valuesAreGain ? gainToDb(s.level) : clamp(s.level, -90.f, 90.f);
+		params[channelParamId(c, CH_LEVEL)].setValue(levelDb);
 		params[channelParamId(c, CH_MUTE)].setValue(clamp(s.mute, 0.f, 1.f));
 		params[channelParamId(c, CH_SOLO)].setValue(clamp(s.solo, 0.f, 1.f));
-		for (int i = 0; i < SENDS; i++)
-			params[channelSendParamId(c, i)].setValue(clamp(s.sends[i], 0.f, std::pow(10.f, 90.f / 20.f)));
+		for (int i = 0; i < SENDS; i++) {
+			float sendDb = valuesAreGain ? gainToDb(s.sends[i]) : clamp(s.sends[i], -90.f, 90.f);
+			params[channelSendParamId(c, i)].setValue(sendDb);
+		}
 	}
 
 	void copySelectedChannelSettings() {
@@ -419,12 +600,12 @@ struct Fd16 : Module {
 			return;
 		int c = getSelectedChannel();
 		for (int i = 0; i < SENDS; i++)
-			params[channelSendParamId(c, i)].setValue(clamp(sendClipboard[i], 0.f, std::pow(10.f, 90.f / 20.f)));
+			params[channelSendParamId(c, i)].setValue(clamp(sendClipboard[i], -90.f, 90.f));
 	}
 
 	json_t* dataToJson() override {
 		json_t* rootJ = json_object();
-		json_object_set_new(rootJ, "formatVersion", json_integer(1));
+		json_object_set_new(rootJ, "formatVersion", json_integer(2));
 
 		json_t* channelsJ = json_array();
 		for (int c = 0; c < CHANNELS; c++) {
@@ -437,6 +618,8 @@ struct Fd16 : Module {
 			for (int i = 0; i < SENDS; i++)
 				json_array_append_new(sendsJ, json_real(params[channelSendParamId(c, i)].getValue()));
 			json_object_set_new(chJ, "sends", sendsJ);
+			if (!channelNames[c].empty())
+				json_object_set_new(chJ, "name", json_string(channelNames[c].c_str()));
 			json_array_append_new(channelsJ, chJ);
 		}
 		json_object_set_new(rootJ, "channels", channelsJ);
@@ -458,6 +641,11 @@ struct Fd16 : Module {
 		json_object_set_new(masterJ, "protection", json_boolean(params[MASTER_PROTECTION_PARAM].getValue() > 0.5f));
 		json_object_set_new(rootJ, "master", masterJ);
 
+		json_t* groupsJ = json_array();
+		for (int c = 0; c < TOTAL_CHANNELS; c++)
+			json_array_append_new(groupsJ, json_integer(groupAssign[c]));
+		json_object_set_new(rootJ, "channelGroups", groupsJ);
+		json_object_set_new(rootJ, "polyRecordMode", json_integer(polyRecordMode));
 		json_object_set_new(rootJ, "selectedChannel", json_integer(getSelectedChannel()));
 		return rootJ;
 	}
@@ -465,6 +653,15 @@ struct Fd16 : Module {
 	void dataFromJson(json_t* rootJ) override {
 		if (!rootJ)
 			return;
+
+		int formatVersion = 1;
+		json_t* fvJ = json_object_get(rootJ, "formatVersion");
+		if (fvJ && json_is_integer(fvJ))
+			formatVersion = (int) json_integer_value(fvJ);
+		bool valuesAreGain = (formatVersion < 2);
+		auto toDb = [&](float v) -> float {
+			return valuesAreGain ? gainToDb(v) : clamp(v, -90.f, 90.f);
+		};
 
 		json_t* channelsJ = json_object_get(rootJ, "channels");
 		if (channelsJ && json_is_array(channelsJ)) {
@@ -478,7 +675,7 @@ struct Fd16 : Module {
 				json_t* muteJ = json_object_get(chJ, "mute");
 				json_t* soloJ = json_object_get(chJ, "solo");
 				if (panJ) params[channelParamId((int)c, CH_PAN)].setValue(clamp((float) json_number_value(panJ), -1.f, 1.f));
-				if (levelJ) params[channelParamId((int)c, CH_LEVEL)].setValue(clamp((float) json_number_value(levelJ), std::pow(10.f, -90.f / 20.f), std::pow(10.f, 90.f / 20.f)));
+				if (levelJ) params[channelParamId((int)c, CH_LEVEL)].setValue(toDb((float) json_number_value(levelJ)));
 				if (muteJ) params[channelParamId((int)c, CH_MUTE)].setValue(json_is_true(muteJ) ? 1.f : 0.f);
 				if (soloJ) params[channelParamId((int)c, CH_SOLO)].setValue(json_is_true(soloJ) ? 1.f : 0.f);
 				json_t* sendsJ = json_object_get(chJ, "sends");
@@ -487,9 +684,22 @@ struct Fd16 : Module {
 					for (size_t i = 0; i < sn; i++) {
 						json_t* v = json_array_get(sendsJ, i);
 						if (v)
-							params[channelSendParamId((int)c, (int)i)].setValue(clamp((float) json_number_value(v), 0.f, std::pow(10.f, 90.f / 20.f)));
+							params[channelSendParamId((int)c, (int)i)].setValue(toDb((float) json_number_value(v)));
 					}
 				}
+				json_t* nameJ = json_object_get(chJ, "name");
+				if (nameJ && json_is_string(nameJ))
+					channelNames[c] = sanitizeChannelName(json_string_value(nameJ));
+			}
+		}
+
+		json_t* groupsJ = json_object_get(rootJ, "channelGroups");
+		if (groupsJ && json_is_array(groupsJ)) {
+			size_t gn = std::min((size_t)TOTAL_CHANNELS, json_array_size(groupsJ));
+			for (size_t c = 0; c < gn; c++) {
+				json_t* v = json_array_get(groupsJ, c);
+				if (v && json_is_integer(v))
+					groupAssign[c] = clamp((int)json_integer_value(v), 0, GROUP_COUNT);
 			}
 		}
 
@@ -502,7 +712,7 @@ struct Fd16 : Module {
 					continue;
 				json_t* levelJ = json_object_get(rJ, "level");
 				json_t* muteJ = json_object_get(rJ, "mute");
-				if (levelJ) params[returnParamId((int)r, RET_LEVEL)].setValue(clamp((float) json_number_value(levelJ), std::pow(10.f, -90.f / 20.f), std::pow(10.f, 90.f / 20.f)));
+				if (levelJ) params[returnParamId((int)r, RET_LEVEL)].setValue(toDb((float) json_number_value(levelJ)));
 				if (muteJ) params[returnParamId((int)r, RET_MUTE)].setValue(json_is_true(muteJ) ? 1.f : 0.f);
 			}
 		}
@@ -516,21 +726,30 @@ struct Fd16 : Module {
 			json_t* protJ = json_object_get(masterJ, "protection");
 			if (compJ) params[MASTER_COMPRESSOR_PARAM].setValue(clamp((float) json_number_value(compJ), 0.f, 1.f));
 			if (warmthJ) params[MASTER_WARMTH_PARAM].setValue(clamp((float) json_number_value(warmthJ), 0.f, 1.f));
-			if (levelJ) params[MASTER_LEVEL_PARAM].setValue(clamp((float) json_number_value(levelJ), std::pow(10.f, -90.f / 20.f), std::pow(10.f, 90.f / 20.f)));
+			if (levelJ) params[MASTER_LEVEL_PARAM].setValue(toDb((float) json_number_value(levelJ)));
 			if (muteJ) params[MASTER_MUTE_PARAM].setValue(json_is_true(muteJ) ? 1.f : 0.f);
 			if (protJ) params[MASTER_PROTECTION_PARAM].setValue(json_is_true(protJ) ? 1.f : 0.f);
+		}
+
+		json_t* polyJ = json_object_get(rootJ, "polyRecordMode");
+		if (polyJ && json_is_integer(polyJ)) {
+			polyRecordMode = clamp((int) json_integer_value(polyJ), 0, POLY_REC_MODE_COUNT - 1);
+			// Keep the panel param in sync so older patches/configs
+			// without the param restore their saved mode.
+			params[POLY_RECORD_MODE_PARAM].setValue((float) polyRecordMode);
 		}
 
 		json_t* selectedJ = json_object_get(rootJ, "selectedChannel");
 		if (selectedJ)
 			params[SELECTED_CHANNEL_PARAM].setValue((float) clamp((int) json_integer_value(selectedJ), 0, CHANNELS - 1));
+		refreshChannelPortNames();
 	}
 
 	void exportConfigDialog() {
 		json_t* rootJ = json_object();
 		json_object_set_new(rootJ, "plugin", json_string("fd16"));
 		json_object_set_new(rootJ, "module", json_string("fd16"));
-		json_object_set_new(rootJ, "formatVersion", json_integer(1));
+		json_object_set_new(rootJ, "formatVersion", json_integer(2));
 		json_t* dataJ = dataToJson();
 		json_object_set_new(rootJ, "data", dataJ);
 
@@ -591,22 +810,34 @@ struct Fd16 : Module {
 	void resetMixerConfig() {
 		for (int c = 0; c < CHANNELS; c++) {
 			params[channelParamId(c, CH_PAN)].setValue(0.f);
-			params[channelParamId(c, CH_LEVEL)].setValue(1.f);
+			params[channelParamId(c, CH_LEVEL)].setValue(0.f);
 			params[channelParamId(c, CH_MUTE)].setValue(0.f);
 			params[channelParamId(c, CH_SOLO)].setValue(0.f);
 			for (int s = 0; s < SENDS; s++)
-				params[channelSendParamId(c, s)].setValue(0.f);
+				params[channelSendParamId(c, s)].setValue(-90.f);
 		}
 		for (int r = 0; r < RETURNS; r++) {
-			params[returnParamId(r, RET_LEVEL)].setValue(1.f);
+			params[returnParamId(r, RET_LEVEL)].setValue(0.f);
 			params[returnParamId(r, RET_MUTE)].setValue(0.f);
 		}
 		params[MASTER_COMPRESSOR_PARAM].setValue(0.f);
 		params[MASTER_WARMTH_PARAM].setValue(0.f);
-		params[MASTER_LEVEL_PARAM].setValue(1.f);
+		params[MASTER_LEVEL_PARAM].setValue(0.f);
 		params[MASTER_MUTE_PARAM].setValue(0.f);
 		params[MASTER_PROTECTION_PARAM].setValue(1.f);
 		params[SELECTED_CHANNEL_PARAM].setValue(0.f);
+		params[POLY_RECORD_MODE_PARAM].setValue((float) POLY_REC_STEMS_1_16);
+		polyRecordMode = POLY_REC_STEMS_1_16;
+		for (int g = 1; g <= GROUP_COUNT; g++) {
+			params[groupLevelParamId(g)].setValue(0.f);
+			params[groupMuteParamId(g)].setValue(0.f);
+			params[groupSoloParamId(g)].setValue(0.f);
+		}
+		for (int c = 0; c < TOTAL_CHANNELS; c++)
+			groupAssign[c] = 0;
+		for (int c = 0; c < CHANNELS; c++) channelGainSmooth[c] = 1.f;
+		for (int r = 0; r < RETURNS; r++) returnGainSmooth[r] = 1.f;
+		masterGainSmooth = 1.f;
 		resetCompressorState();
 	}
 
@@ -626,6 +857,10 @@ struct Fd16 : Module {
 	}
 
 	void process(const ProcessArgs& args) override {
+		// Polyphonic recording mode is a panel param (synced from the
+		// context menu and from saved JSON into the same param).
+		polyRecordMode = clamp((int) std::round(sanitize(params[POLY_RECORD_MODE_PARAM].getValue())), 0, POLY_REC_MODE_COUNT - 1);
+
 		// Solo-in-place: if any channel solo is active, only soloed channels pass.
 		bool anySolo = false;
 		for (int c = 0; c < CHANNELS; c++) {
@@ -634,11 +869,24 @@ struct Fd16 : Module {
 				break;
 			}
 		}
+		bool ownAnySolo = anySolo;
+		bool groupAnySolo = anyGroupSoloActive();
+		if (groupAnySolo)
+			anySolo = true;
+
+		// Linked expander (channels 17-32), if present on the right.
+		Module* expModule = rightExpander.module;
+		bool expanderLinked = expModule && expModule->model == modelFd16Expander;
+		Fd16ExpToMainMsg* expMsg = expanderLinked ? (Fd16ExpToMainMsg*) rightExpander.consumerMessage : nullptr;
+		if (expMsg && expMsg->anySolo)
+			anySolo = true;
 
 		float sendBusL[SENDS] = {};
 		float sendBusR[SENDS] = {};
 		float masterL = 0.f;
 		float masterR = 0.f;
+		float stemMono[CHANNELS] = {};
+		float returnMono[RETURNS] = {};
 
 		// Smoothing coefficient (short fade to avoid clicks)
 		float smooth = clamp(args.sampleTime * 50.f, 0.f, 1.f); // ~20ms
@@ -648,12 +896,16 @@ struct Fd16 : Module {
 			readStereoInput(inputs[channelInputId(c, CH_IN_LEFT)], inputs[channelInputId(c, CH_IN_RIGHT)], inL, inR);
 
 			float pan = params[channelParamId(c, CH_PAN)].getValue();
-			float level = params[channelParamId(c, CH_LEVEL)].getValue();
+			float levelDb = params[channelParamId(c, CH_LEVEL)].getValue();
+			float level = (levelDb <= -90.f) ? 0.f : std::pow(10.f, levelDb / 20.f);
 			bool muted = params[channelParamId(c, CH_MUTE)].getValue() > 0.5f;
 			bool soloed = params[channelParamId(c, CH_SOLO)].getValue() > 0.5f;
-			bool active = !muted && (!anySolo || soloed);
+			int grp = groupAssign[c];
+			bool grpMuted = grp > 0 && groupIsMuted(grp);
+			bool grpSolo = grp > 0 && groupIsSolo(grp);
+			bool active = !muted && !grpMuted && (!anySolo || soloed || grpSolo);
 
-			float targetGain = active ? level : 0.f;
+			float targetGain = active ? level * (grp > 0 ? groupLevelGain(grp) : 1.f) : 0.f;
 			channelGainSmooth[c] += (targetGain - channelGainSmooth[c]) * smooth;
 			float gain = channelGainSmooth[c];
 
@@ -661,17 +913,35 @@ struct Fd16 : Module {
 			applyPan(inL, inR, pan, panL, panR);
 			float chL = panL * gain;
 			float chR = panR * gain;
+			stemMono[c] = (chL + chR) * 0.5f;
+
+			// Direct outs (post-fader, post-pan, post-mute/solo; pre-master FX)
+			outputs[channelDirectOutputId(c, CH_OUT_LEFT)].setVoltage(sanitize(chL));
+			outputs[channelDirectOutputId(c, CH_OUT_RIGHT)].setVoltage(sanitize(chR));
 
 			masterL += chL;
 			masterR += chR;
 
 			// Post-fader sends
 			for (int s = 0; s < SENDS; s++) {
-				float sendLevel = params[channelSendParamId(c, s)].getValue();
-				if (sendLevel <= 0.f)
+				float sendDb = params[channelSendParamId(c, s)].getValue();
+				if (sendDb <= -90.f)
 					continue;
+				float sendLevel = std::pow(10.f, sendDb / 20.f);
 				sendBusL[s] += chL * sendLevel;
 				sendBusR[s] += chR * sendLevel;
+			}
+		}
+
+		// Expander channels (17-32) into the master bus and send buses.
+		if (expMsg) {
+			for (int c = 0; c < CHANNELS; c++) {
+				masterL += sanitize(expMsg->mixL[c]);
+				masterR += sanitize(expMsg->mixR[c]);
+				for (int s = 0; s < SENDS; s++) {
+					sendBusL[s] += sanitize(expMsg->sendL[c][s]);
+					sendBusR[s] += sanitize(expMsg->sendR[c][s]);
+				}
 			}
 		}
 
@@ -686,12 +956,16 @@ struct Fd16 : Module {
 			float retL = 0.f, retR = 0.f;
 			readStereoInput(inputs[returnInputId(r, RET_IN_LEFT)], inputs[returnInputId(r, RET_IN_RIGHT)], retL, retR);
 			bool muted = params[returnParamId(r, RET_MUTE)].getValue() > 0.5f;
-			float level = params[returnParamId(r, RET_LEVEL)].getValue();
+			float levelDb = params[returnParamId(r, RET_LEVEL)].getValue();
+			float level = (levelDb <= -90.f) ? 0.f : std::pow(10.f, levelDb / 20.f);
 			float target = muted ? 0.f : level;
 			returnGainSmooth[r] += (target - returnGainSmooth[r]) * smooth;
 			float g = returnGainSmooth[r];
-			masterL += retL * g;
-			masterR += retR * g;
+			float rL = retL * g;
+			float rR = retR * g;
+			returnMono[r] = (rL + rR) * 0.5f;
+			masterL += rL;
+			masterR += rR;
 		}
 
 		// Master processing (optional): compressor then warmth, then master level.
@@ -713,7 +987,9 @@ struct Fd16 : Module {
 
 		// Master output
 		bool masterMuted = params[MASTER_MUTE_PARAM].getValue() > 0.5f;
-		float masterTarget = masterMuted ? 0.f : params[MASTER_LEVEL_PARAM].getValue();
+		float masterLevelDb = params[MASTER_LEVEL_PARAM].getValue();
+		float masterLevel = (masterLevelDb <= -90.f) ? 0.f : std::pow(10.f, masterLevelDb / 20.f);
+		float masterTarget = masterMuted ? 0.f : masterLevel;
 		masterGainSmooth += (masterTarget - masterGainSmooth) * smooth;
 		float outL = masterL * masterGainSmooth;
 		float outR = masterR * masterGainSmooth;
@@ -728,6 +1004,50 @@ struct Fd16 : Module {
 		outR = sanitize(outR);
 		outputs[MASTER_LEFT_OUTPUT].setVoltage(outL);
 		outputs[MASTER_RIGHT_OUTPUT].setVoltage(outR);
+
+		// Polyphonic recording output
+		int polyCh = 0;
+		auto setPoly = [&](float v) {
+			if (polyCh < 16) outputs[POLY_RECORD_OUTPUT].setVoltage(sanitize(v), polyCh);
+			polyCh++;
+		};
+		switch (polyRecordMode) {
+			case POLY_REC_MASTER_STEREO:
+				setPoly(outL);
+				setPoly(outR);
+				break;
+			case POLY_REC_STEMS_1_16:
+				for (int c = 0; c < 16; c++) setPoly(stemMono[c]);
+				break;
+			case POLY_REC_RETURNS_ONLY:
+				for (int r = 0; r < 4; r++) setPoly(returnMono[r]);
+				break;
+			case POLY_REC_MASTER_STEMS_RETURNS:
+				for (int c = 0; c < 10; c++) setPoly(stemMono[c]);
+				for (int r = 0; r < 4; r++) setPoly(returnMono[r]);
+				setPoly(outL);
+				setPoly(outR);
+				break;
+			case POLY_REC_OFF:
+			default:
+				break;
+		}
+		outputs[POLY_RECORD_OUTPUT].setChannels(polyCh);
+
+		// Report our own solo state to the expander (one-sample delay).
+		if (expanderLinked) {
+			auto* outMsg = (Fd16MainToExpMsg*) expModule->getLeftExpander().producerMessage;
+			if (outMsg) {
+				outMsg->anySolo = ownAnySolo || groupAnySolo;
+				for (int ci = 0; ci < CHANNELS; ci++) {
+					int g = groupAssign[CHANNELS + ci];
+					outMsg->groupGain[ci] = (g > 0) ? groupLevelGain(g) : 1.f;
+					outMsg->groupMuted[ci] = (g > 0) && groupIsMuted(g);
+					outMsg->groupSolo[ci] = (g > 0) && groupIsSolo(g);
+				}
+				expModule->getLeftExpander().requestMessageFlip();
+			}
+		}
 	}
 };
 
@@ -738,63 +1058,90 @@ struct Fd16Widget : ModuleWidget {
 
 		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, 0)));
 		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, 0)));
-		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
-		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
+		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, box.size.y - 2 * RACK_GRID_WIDTH)));
+		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, box.size.y - 2 * RACK_GRID_WIDTH)));
 
-		// Layout: 16 channel strips in 2 rows of 8, returns and master on right.
-		// Group order is preserved by add order: Ch1..Ch16, Ret1..Ret4, Master.
-		const float startX = 20.f;
-		const float colW = 34.f;
+		// Layout (Chunk 5 redesign, 2026-12-12): top band (Selected + Master)
+		// first, then 16 channel strips, returns, channel groups. RackAccess
+		// panel order is row-wise across strips (documented mixer exception);
+		// creation order is top-band, then per-strip. Param IDs are stable and
+		// must never be renumbered to match tab order; new params append at
+		// the end of the ID layout.
+		// Top band: Selected channel + Master section (early, panel + creation first)
+		addParam(createParamCentered<RoundSmallBlackKnob>(Vec(60.f, 28.f), module, Fd16::SELECTED_CHANNEL_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(150.f, 28.f), module, Fd16::MASTER_COMPRESSOR_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(240.f, 28.f), module, Fd16::MASTER_WARMTH_PARAM));
+		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(330.f, 28.f), module, Fd16::MASTER_LEVEL_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(420.f, 28.f), module, Fd16::MASTER_MUTE_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(510.f, 28.f), module, Fd16::MASTER_PROTECTION_PARAM));
+		addOutput(createOutputCentered<PJ301MPort>(Vec(60.f, 52.f), module, Fd16::MASTER_LEFT_OUTPUT));
+		addOutput(createOutputCentered<PJ301MPort>(Vec(150.f, 52.f), module, Fd16::MASTER_RIGHT_OUTPUT));
+		addParam(createParamCentered<RoundSmallBlackKnob>(Vec(240.f, 52.f), module, Fd16::POLY_RECORD_MODE_PARAM));
+		addOutput(createOutputCentered<PJ301MPort>(Vec(330.f, 52.f), module, Fd16::POLY_RECORD_OUTPUT));
+
+		const float startX = 14.f;
+		const float colW = 18.f;
 
 		for (int c = 0; c < Fd16::CHANNELS; c++) {
-			int col = c % 8;
-			int row = c / 8;
-			float x = startX + col * colW;
-			float yBase = (row == 0) ? 24.f : 80.f;
+			float x = startX + c * colW;
 
 			// Inputs
-			addInput(createInputCentered<PJ301MPort>(Vec(x, yBase), module, Fd16::channelInputId(c, Fd16::CH_IN_LEFT)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, yBase + 8.f), module, Fd16::channelInputId(c, Fd16::CH_IN_RIGHT)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 66.f), module, Fd16::channelInputId(c, Fd16::CH_IN_LEFT)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 78.f), module, Fd16::channelInputId(c, Fd16::CH_IN_RIGHT)));
 
 			// Pan, Level
-			addParam(createParamCentered<RoundSmallBlackKnob>(Vec(x, yBase + 18.f), module, Fd16::channelParamId(c, Fd16::CH_PAN)));
-			addParam(createParamCentered<RoundBlackKnob>(Vec(x, yBase + 28.f), module, Fd16::channelParamId(c, Fd16::CH_LEVEL)));
+			addParam(createParamCentered<RoundSmallBlackKnob>(Vec(x, 92.f), module, Fd16::channelParamId(c, Fd16::CH_PAN)));
+			addParam(createParamCentered<RoundBlackKnob>(Vec(x, 106.f), module, Fd16::channelParamId(c, Fd16::CH_LEVEL)));
 
 			// Mute, Solo
-			addParam(createParamCentered<CKSS>(Vec(x - 6.f, yBase + 38.f), module, Fd16::channelParamId(c, Fd16::CH_MUTE)));
-			addParam(createParamCentered<CKSS>(Vec(x + 6.f, yBase + 38.f), module, Fd16::channelParamId(c, Fd16::CH_SOLO)));
+			addParam(createParamCentered<CKSS>(Vec(x - 4.f, 120.f), module, Fd16::channelParamId(c, Fd16::CH_MUTE)));
+			addParam(createParamCentered<CKSS>(Vec(x + 4.f, 120.f), module, Fd16::channelParamId(c, Fd16::CH_SOLO)));
 
-			// Sends 1-4 (compact 2x2)
+			// Sends 1-4
 			for (int s = 0; s < Fd16::SENDS; s++) {
-				float sx = x + ((s % 2) == 0 ? -6.f : 6.f);
-				float sy = yBase + 48.f + (s / 2) * 8.f;
-				addParam(createParamCentered<Trimpot>(Vec(sx, sy), module, Fd16::channelSendParamId(c, s)));
+				float sy = 134.f + s * 8.f;
+				addParam(createParamCentered<Trimpot>(Vec(x, sy), module, Fd16::channelSendParamId(c, s)));
 			}
+
+			// Direct outs (post-fader, post-pan, post-mute/solo)
+			addOutput(createOutputCentered<PJ301MPort>(Vec(x, 166.f), module, Fd16::channelDirectOutputId(c, Fd16::CH_OUT_LEFT)));
+			addOutput(createOutputCentered<PJ301MPort>(Vec(x, 176.f), module, Fd16::channelDirectOutputId(c, Fd16::CH_OUT_RIGHT)));
 		}
 
 		// Returns
 		for (int r = 0; r < Fd16::RETURNS; r++) {
-			float x = 308.f + r * 36.f;
-			float y = 28.f;
+			float x = 320.f + r * 36.f;
+			float y = 72.f;
 			addInput(createInputCentered<PJ301MPort>(Vec(x, y), module, Fd16::returnInputId(r, Fd16::RET_IN_LEFT)));
 			addInput(createInputCentered<PJ301MPort>(Vec(x, y + 10.f), module, Fd16::returnInputId(r, Fd16::RET_IN_RIGHT)));
-			addParam(createParamCentered<RoundBlackKnob>(Vec(x, y + 22.f), module, Fd16::returnParamId(r, Fd16::RET_LEVEL)));
-			addParam(createParamCentered<CKSS>(Vec(x, y + 32.f), module, Fd16::returnParamId(r, Fd16::RET_MUTE)));
-			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + 42.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_LEFT)));
-			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + 52.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_RIGHT)));
+			addParam(createParamCentered<RoundBlackKnob>(Vec(x, y + 24.f), module, Fd16::returnParamId(r, Fd16::RET_LEVEL)));
+			addParam(createParamCentered<CKSS>(Vec(x, y + 36.f), module, Fd16::returnParamId(r, Fd16::RET_MUTE)));
+			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + 48.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_LEFT)));
+			addOutput(createOutputCentered<PJ301MPort>(Vec(x, y + 58.f), module, Fd16::returnOutputId(r, Fd16::RET_OUT_SEND_RIGHT)));
 		}
 
-		// Master / utility
-		float mx = 320.f;
-		float my = 96.f;
-		addParam(createParamCentered<RoundSmallBlackKnob>(Vec(mx, my), module, Fd16::SELECTED_CHANNEL_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 40.f, my), module, Fd16::MASTER_COMPRESSOR_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(mx + 80.f, my), module, Fd16::MASTER_WARMTH_PARAM));
-		addParam(createParamCentered<RoundLargeBlackKnob>(Vec(mx + 125.f, my), module, Fd16::MASTER_LEVEL_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(mx + 155.f, my), module, Fd16::MASTER_MUTE_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(mx + 175.f, my), module, Fd16::MASTER_PROTECTION_PARAM));
-		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 60.f, my + 20.f), module, Fd16::MASTER_LEFT_OUTPUT));
-		addOutput(createOutputCentered<PJ301MPort>(Vec(mx + 110.f, my + 20.f), module, Fd16::MASTER_RIGHT_OUTPUT));
+		// Master/utility controls moved to the top band above (Chunk 5 redesign).
+
+		// Channel groups strip (appended panel area below the master row).
+		for (int g = 1; g <= Fd16::GROUP_COUNT; g++) {
+			float gx = 25.f + (float)(g - 1) * 132.f;
+			addParam(createParamCentered<RoundBlackKnob>(Vec(gx + 20.f, 198.f), module, Fd16::groupLevelParamId(g)));
+			addParam(createParamCentered<CKSS>(Vec(gx + 58.f, 198.f), module, Fd16::groupMuteParamId(g)));
+			addParam(createParamCentered<CKSS>(Vec(gx + 84.f, 198.f), module, Fd16::groupSoloParamId(g)));
+		}
+	}
+
+	void step() override {
+		ModuleWidget::step();
+		if (auto* m = dynamic_cast<Fd16*>(module)) {
+			if (m->renamePending && !m->renameFieldPtr.get()) {
+				int c = m->renamePendingChannel;
+				std::string txt = m->renamePendingText;
+				m->renamePending = false;
+				m->renameFieldPtr.set(NULL);
+				m->commitChannelRename(c, txt);
+			}
+		}
 	}
 
 	void appendContextMenu(Menu* menu) override {
@@ -803,6 +1150,74 @@ struct Fd16Widget : ModuleWidget {
 			return;
 
 		menu->addChild(new MenuSeparator);
+		{
+			int selChannel = module->getSelectedChannel();
+		struct Fd16NameField : ui::TextField {
+			Fd16* module = nullptr;
+			int channel = -1;
+			void onChange(const ChangeEvent& e) override {
+				ui::TextField::onChange(e);
+				if (module) {
+					module->renamePending = true;
+					module->renamePendingChannel = channel;
+					module->renamePendingText = text;
+					module->renameFieldPtr = this;
+				}
+			}
+			void onSelectKey(const event::SelectKey& e) override {
+				if (e.action == GLFW_PRESS && (e.key == GLFW_KEY_ENTER || e.key == GLFW_KEY_KP_ENTER)) {
+					if (module && channel >= 0) {
+							module->renamePending = false;
+						module->commitChannelRename(channel, text);
+					}
+					ui::MenuOverlay* overlay = getAncestorOfType<ui::MenuOverlay>();
+					if (overlay) overlay->requestDelete();
+					e.consume(this);
+					return;
+				}
+				if (e.key == GLFW_KEY_ESCAPE) {
+					if (module)
+						module->renamePending = false;
+					ui::MenuOverlay* overlay = getAncestorOfType<ui::MenuOverlay>();
+					if (overlay) overlay->requestDelete();
+					e.consume(this);
+					return;
+				}
+				ui::TextField::onSelectKey(e);
+			}
+		};
+			Fd16NameField* nameField = new Fd16NameField;
+			nameField->box.size.x = 220.f;
+			nameField->module = module;
+			nameField->channel = selChannel;
+			nameField->text = module->channelNames[selChannel];
+			nameField->placeholder = string::f("Rename Channel %d", selChannel + 1);
+			menu->addChild(nameField);
+		}
+		menu->addChild(createSubmenuItem("Channel groups", "", [=](Menu* sub) {
+			for (int g = 1; g <= Fd16::GROUP_COUNT; g++) {
+				int count = module->groupMemberCount(g);
+				sub->addChild(createSubmenuItem(
+					string::f("Group %d (%d channel%s)", g, count, count == 1 ? "" : "s"), "",
+					[=](Menu* sub2) {
+						for (int ch = 0; ch < Fd16::TOTAL_CHANNELS; ch++) {
+							bool assigned = module->groupAssign[ch] == g;
+							sub2->addChild(createMenuItem(
+								string::f("Channel %d", ch + 1), assigned ? "\u2713" : "",
+								[=]() {
+									json_t* oldJ = module->toJson();
+									module->groupAssign[ch] = assigned ? 0 : g;
+									history::ModuleChange* h = new history::ModuleChange;
+									h->name = "assign channel group";
+									h->moduleId = module->id;
+									h->oldModuleJ = oldJ;
+									h->newModuleJ = module->toJson();
+									APP->history->push(h);
+								}));
+						}
+					}));
+			}
+		}));
 		menu->addChild(createMenuLabel("Channel copy/paste (uses Selected channel)"));
 
 		menu->addChild(createMenuItem("Copy selected channel settings", "", [=]() {
@@ -839,6 +1254,27 @@ struct Fd16Widget : ModuleWidget {
 		menu->addChild(createMenuItem("Export mixer config (JSON)...", "", [=]() {
 			module->exportConfigDialog();
 		}));
+		menu->addChild(new MenuSeparator);
+		menu->addChild(createMenuLabel("Polyphonic recording out"));
+
+		struct ModeItem {
+			const char* name;
+			Fd16::PolyRecordMode mode;
+		};
+		static const ModeItem modes[] = {
+			{"Off", Fd16::POLY_REC_OFF},
+			{"Stereo Master Mix only (Master Left, Master Right)", Fd16::POLY_REC_MASTER_STEREO},
+			{"1-16 stems (Channels 1-16 post-fader mono)", Fd16::POLY_REC_STEMS_1_16},
+			{"Returns only (Returns 1-4 post-fader mono)", Fd16::POLY_REC_RETURNS_ONLY},
+			{"Master, stems, and returns (Channels 1-10 post-fader mono, Returns 1-4 post-fader mono, Master Left, Master Right)", Fd16::POLY_REC_MASTER_STEMS_RETURNS},
+		};
+		for (const auto& m : modes) {
+			menu->addChild(createCheckMenuItem(m.name, "", [=]() { return module->polyRecordMode == m.mode; }, [=]() {
+				module->params[Fd16::POLY_RECORD_MODE_PARAM].setValue((float) m.mode);
+				module->polyRecordMode = m.mode;
+			}));
+		}
+
 		menu->addChild(createMenuItem("Import mixer config (JSON)...", "", [=]() {
 			json_t* oldJ = module->toJson();
 			bool ok = module->importConfigDialog();

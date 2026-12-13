@@ -7,6 +7,7 @@ void init(Plugin* p) {
 
 	// Add modules here
 	p->addModel(modelFd16);
+	p->addModel(modelFd16Expander);
 
 	// Any other plugin initialization may go here.
 }

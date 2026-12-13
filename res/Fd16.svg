@@ -1,70 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="540mm" height="128.5mm" viewBox="0 0 540 128.5">
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="216" viewBox="0 0 540 216">
   <defs>
     <style>
-      .bg { fill: #1b1f24; }
+      .bg { fill: #1f252b; }
       .panel { fill: #232a31; stroke: #5a6773; stroke-width: 0.4; }
-      .title { font: bold 5px Arial, sans-serif; fill: #f3f5f7; }
-      .sub { font: 2.4px Arial, sans-serif; fill: #d2d8de; }
-      .label { font: 2.1px Arial, sans-serif; fill: #e2e6ea; }
-      .small { font: 1.8px Arial, sans-serif; fill: #c7ced6; }
+      .title { font: 700 6px sans-serif; fill: #f2f2f2; }
+      .sub { font: 3px sans-serif; fill: #d4dde4; }
+      .label { font: 2.2px sans-serif; fill: #dbe3ea; }
+      .small { font: 1.8px sans-serif; fill: #c8d2da; }
     </style>
   </defs>
-  <rect class="bg" x="0" y="0" width="540" height="128.5"/>
+  <rect class="bg" x="0" y="0" width="540" height="216"/>
+  <text class="title" x="5" y="8">FD16</text>
+  <text class="sub" x="5" y="12">Warrior Audio Labs 16-channel mixer (post-fader sends, direct outs)</text>
 
-  <text class="title" x="5" y="7">fd16</text>
-  <text class="sub" x="5" y="11.5">Warrior Audio Labs accessible 16-channel mixer</text>
+  <text class="label" x="8" y="63">Channels 1-16 (each: In L/R, Pan, Level, Mute, Solo, Sends 1-4, Direct Out L/R)</text>
+  <rect class="panel" x="306" y="62" width="150" height="74" rx="1"/>
+  <text class="label" x="308" y="66">Returns 1-4 (In L/R, Level, Mute, Send Out L/R)</text>
 
-  <!-- Channel strip areas -->
-  <g class="small">
-    <!-- Row 1 labels Ch1-8 -->
-    <text x="12" y="18">Ch 1</text><text x="46" y="18">Ch 2</text><text x="80" y="18">Ch 3</text><text x="114" y="18">Ch 4</text>
-    <text x="148" y="18">Ch 5</text><text x="182" y="18">Ch 6</text><text x="216" y="18">Ch 7</text><text x="250" y="18">Ch 8</text>
-    <!-- Row 2 labels Ch9-16 -->
-    <text x="12" y="74">Ch 9</text><text x="46" y="74">Ch 10</text><text x="80" y="74">Ch 11</text><text x="114" y="74">Ch 12</text>
-    <text x="148" y="74">Ch 13</text><text x="182" y="74">Ch 14</text><text x="216" y="74">Ch 15</text><text x="250" y="74">Ch 16</text>
-  </g>
-
-  <!-- Group hints -->
-  <g class="small">
-    <text x="5" y="24">L/Mono</text>
-    <text x="5" y="31">Right</text>
-    <text x="5" y="39">Pan</text>
-    <text x="5" y="48">Level</text>
-    <text x="5" y="56">M S</text>
-    <text x="5" y="64">S1-S4</text>
-
-    <text x="5" y="80">L/Mono</text>
-    <text x="5" y="87">Right</text>
-    <text x="5" y="95">Pan</text>
-    <text x="5" y="104">Level</text>
-    <text x="5" y="112">M S</text>
-    <text x="5" y="120">S1-S4</text>
-  </g>
-
-  <!-- Returns -->
-  <rect class="panel" x="292" y="14" width="150" height="52" rx="1"/>
-  <text class="label" x="294" y="18">FX Returns / Send Outputs</text>
-  <g class="small">
-    <text x="300" y="23">Ret 1</text><text x="336" y="23">Ret 2</text><text x="372" y="23">Ret 3</text><text x="408" y="23">Ret 4</text>
-    <text x="294" y="29">L/Mono In</text>
-    <text x="294" y="36">Right In</text>
-    <text x="294" y="44">Level</text>
-    <text x="294" y="52">Mute</text>
-    <text x="294" y="59">Send L Out</text>
-    <text x="294" y="64">Send R Out</text>
-  </g>
-
-  <!-- Master -->
-  <rect class="panel" x="292" y="72" width="240" height="48" rx="1"/>
-  <text class="label" x="294" y="76">Master</text>
-  <g class="small">
-    <text x="300" y="84">Selected Ch</text>
-    <text x="336" y="84">Compressor</text>
-    <text x="376" y="84">Warmth</text>
-    <text x="416" y="84">Level</text>
-    <text x="448" y="84">Mute</text>
-    <text x="470" y="84">Protect</text>
-    <text x="340" y="110">Master L Out</text>
-    <text x="410" y="110">Master R Out</text>
-  </g>
+  <rect class="panel" x="6" y="14" width="528" height="74" rx="1"/>
+  <text class="label" x="8" y="22">Master</text>
+  <text class="small" x="60" y="20">Selected</text>
+  <text class="small" x="150" y="20">Comp</text>
+  <text class="small" x="240" y="20">Warmth</text>
+  <text class="small" x="330" y="20">Level</text>
+  <text class="small" x="420" y="20">Mute</text>
+  <text class="small" x="510" y="20">Prot</text>
+  <text class="small" x="60" y="44">Master Out L</text>
+  <text class="small" x="150" y="44">Master Out R</text>
+  <text class="small" x="240" y="44">Poly Mode</text>
+  <text class="small" x="330" y="44">Poly Out</text>
+  <rect class="panel" x="6" y="180" width="528" height="30" rx="1"/>
+  <text class="label" x="8" y="185">Channel groups (assignment in the Channel groups context menu)</text>
+  <text class="small" x="45" y="208">Level</text>
+  <text class="small" x="83" y="208">Mute</text>
+  <text class="small" x="109" y="208">Solo</text>
+  <text class="small" x="177" y="208">Level</text>
+  <text class="small" x="215" y="208">Mute</text>
+  <text class="small" x="241" y="208">Solo</text>
+  <text class="small" x="309" y="208">Level</text>
+  <text class="small" x="347" y="208">Mute</text>
+  <text class="small" x="373" y="208">Solo</text>
+  <text class="small" x="441" y="208">Level</text>
+  <text class="small" x="479" y="208">Mute</text>
+  <text class="small" x="505" y="208">Solo</text>
+  <text class="label" x="45" y="190" text-anchor="middle">Group 1</text>
+  <text class="label" x="177" y="190" text-anchor="middle">Group 2</text>
+  <text class="label" x="309" y="190" text-anchor="middle">Group 3</text>
+  <text class="label" x="441" y="190" text-anchor="middle">Group 4</text>
 </svg>

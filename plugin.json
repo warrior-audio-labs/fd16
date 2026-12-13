@@ -6,10 +6,10 @@
   "brand": "Warrior Audio Labs",
   "author": "Warrior Audio Labs",
   "authorEmail": "",
-  "authorUrl": "",
-  "pluginUrl": "",
-  "manualUrl": "",
-  "sourceUrl": "",
+  "authorUrl": "https://github.com/warrior-audio-labs",
+  "pluginUrl": "https://github.com/warrior-audio-labs/fd16",
+  "manualUrl": "https://github.com/warrior-audio-labs/fd16",
+  "sourceUrl": "https://github.com/warrior-audio-labs/fd16",
   "donateUrl": "",
   "changelogUrl": "",
   "modules": [
@@ -17,6 +17,15 @@
       "slug": "Fd16",
       "name": "fd16",
       "description": "Accessible 16-channel stereo mixer with 4 post-fader FX sends/returns, designed for RackAccess.",
+      "tags": [
+        "Mixer",
+        "Utility"
+      ]
+    },
+    {
+      "slug": "Fd16Expander",
+      "name": "FD16 Expander",
+      "description": "Accessible 16-channel stereo mixer expander (channels 17-32) for FD16, placed immediately right of FD16, designed for RackAccess.",
       "tags": [
         "Mixer",
         "Utility"

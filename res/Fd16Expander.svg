@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="315" height="216" viewBox="0 0 315 216">
+  <defs>
+    <style>
+      .bg { fill: #1f252b; }
+      .panel { fill: #232a31; stroke: #5a6773; stroke-width: 0.4; }
+      .title { font: 700 6px sans-serif; fill: #f2f2f2; }
+      .sub { font: 3px sans-serif; fill: #d4dde4; }
+      .label { font: 2.2px sans-serif; fill: #dbe3ea; }
+      .small { font: 1.8px sans-serif; fill: #c8d2da; }
+    </style>
+  </defs>
+  <rect class="bg" x="0" y="0" width="315" height="216"/>
+  <text class="title" x="5" y="8">FD16 Expander</text>
+  <text class="sub" x="5" y="12">Warrior Audio Labs expansion mixer channels 17-32 (post-fader sends, direct outs) placed right of FD16</text>
+
+  <text class="label" x="8" y="63">Channels 17-32 (each: In L/R, Pan, Level, Mute, Solo, Sends 1-4, Direct Out L/R)</text>
+</svg>

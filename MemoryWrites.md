@@ -209,3 +209,80 @@ Persistent project memory for the agent across sessions. Update this file when d
 - Send level ranges set to 0 (silence) .. +90 dB.
 - JSON/import clamps updated to match new ranges.
 - Display remains dB.
+
+## 2026-12-06 - Direct outs + sweep
+- Added per-channel direct outputs (L/R) for all 16 channels.
+- Direct outs are post-fader, post-pan, post-mute/solo, pre-master FX (good for stems).
+- Output IDs appended after master outputs to preserve existing patch compatibility.
+- RackAccess: outputs named clearly (`Channel N direct left/right output`) and added contiguously inside each channel's group (after sends).
+- Layout adjusted to one row of 16 channels to fit direct outs; SVG updated.
+- Reset now also resets smoothing state.
+- Build/dist passed and copied to `/Users/studiomac/Desktop/test builds/mac/fd16/fd16-mac-arm64.vcvplugin`.
+
+## 2026-12-06 - User follow-up
+- User chose to keep direct outs as **post-fader** (no pre/post switch for now).
+- Recorder discussed for stems: **NYSTHI PolyRecorder** (polyphonic input; use Merge modules to combine FD16 direct outs into one poly cable).
+- User will debug FD16 later.
+
+## 2026-12-09 — Feature note: Per-channel phase invert
+- User requested per-channel phase invert (polarity invert) for Crossfire mixer.
+- Confirmed this would also be useful on FD16 (studio console standard feature).
+- To be implemented in FD16 later: add a phase invert toggle per channel (standard param, RackAccess-friendly).
+- Reason: useful for multi-mic alignment, signal combining, and creative phase cancellation.
+
+## 2026-12-09 — Tab-order review fixes (docs + Selected channel name + Poly recording mode param)
+- Corrected living specs (`FD16_Control_Spec.md`, `FD16_Design.md`) that contradicted shipped code: outputs stay inside channel/FX-loop groups (not a final outputs group), send outputs are named `Send N ...`, level ranges are GainDb −90..+90 dB (sends default −90 dB), processing order is pan before level gain, direct outputs are shipped (removed from out-of-scope), Polyphonic recording out documented.
+- Renamed param (ID unchanged, same tab position): `Selected channel` → `Selected channel for copy/paste`.
+- Added appended panel param `POLY_RECORD_MODE_PARAM` (after Selected channel, default 1-16 stems) tabbed immediately before the Polyphonic recording out jack (small knob right of the jack) and synced with the context-menu check list and saved JSON both ways; older patches/configs restore their saved JSON mode into the param on load. Reset restores mode 1-16 stems. No existing IDs renumbered.
+- SVG: Returns box enlarged to contain both send outputs, Master box shifted down clear of it, `Poly Mode` label added beside the new knob.
+- Widget constructor comment now states widget add order is the tab-order authority and IDs must not be renumbered to match it.
+- Tab order otherwise unchanged (complete channel strips, returns, master last). Compiles clean with Rack SDK. Not packaged/installed in this pass.
+- FD16 Expander added 2026-12-10 at user request: new module (slug Fd16Expander) placed immediately right of FD16, adding channels 17-32 with full strips and true channel names; expander messages (double-buffered, model-checked) carry mix/send sums and solo state between the modules with one-sample latency; combined solo-in-place across 32 channels; FD16 poly recording remains main-only; main module unchanged when no expander is linked; existing patches unaffected. Compiled clean (Rack SDK) and -Wall/-Wextra syntax clean. Not packaged/installed pending user go-ahead.
+
+## 2026-12-11 - Channel renaming (FD16 + FD16 Expander)
+
+- Owner-requested renaming feature mirroring the Quant8/ConFlyp dialogue flow, with focused-port targeting: module context menu gains "Rename currently selected I/O: <focused port description>..." (disabled with "(focus a channel port first)" when no channel port of the module is selected/hovered, detected via APP->event selected/hovered PortWidget).
+- One custom name per channel (sanitised, 48-char cap), applied live to all of that channel's ports with the name after the description: e.g. "Channel 29 direct left output: Kick". Returns/sends/master/poly ports unchanged. Names bulk-apply via PortInfo refresh.
+- Selecting the item closes the menu and opens a centred dialogue (heading "Rename channel N", focused text field pre-filled with the current custom name, placeholder default, hint, OK/Cancel buttons; Enter confirms, Escape/Cancel/backdrop-click cancels, Tab chains field->OK). Commits are undoable ModuleChanges ("rename channel"); empty commit restores default naming.
+- Persistence: FD16 main stores per-channel "name" in its existing channels JSON array; FD16 Expander gained dataToJson/dataFromJson storing a "channelNames" array (channels spoken 17-32). Both clear names on Reset (expander names array added too).
+- Built clean, packaged plain-named fd16-mac-arm64.vcvplugin to the fd16 test-build folder and clean-installed (both modules in the one fd16 plugin package). Installed plugin.dylib SHA-256 3432e11ec47f6971f6a45b88648e7dc0071334e7684406e04af2247c2db79808, verified identical to dist. Restart Rack to pick up. Owner runtime testing of focused-port detection pending.
+
+## 2026-12-11 - Focused-port detection fix (tracked last port)
+
+- Owner-reported bug in Quant8 (same code pattern): with a port focused, the rename item still appeared disabled "(focus a port first)" because focus moves into the menu before items are built, so live selected-widget checks miss the port.
+- Fixed in FD16 and FD16 Expander (and Quant8/Crossfire main+expander in the same pass): widget step() now calls trackFocusedPort() every frame, remembering the last selected/hovered port of this module (cleared when a port of another module is focused); focusedChannelPort() falls back to that tracked port when no live port widget is found at menu-build time. The dynamic menu label still names the exact target port.
+- Rebuilt clean, repackaged plain-named, clean-installed. Installed plugin.dylib SHA-256 deb12e5ffb6129a19109cb7b1b97db1ceaf39c517e2840bc382ba070ee3f45e1, verified identical to dist. Restart Rack to pick up. Owner runtime re-test pending (tab to a channel port, open menu, rename item should now be enabled naming that port).
+
+## 2026-12-11 (later) - Rename targeting changed to selector-based (focused-port detection removed)
+
+- Owner re-test showed the focused-port rename item still disabled in Quant8 despite step tracking; root cause verified in RackAccess source: RackAccess tracks keyboard focus internally, captures createContextMenu() into its own native menus, and never sets Rack's selected widget during tab navigation — so no Rack API (selected or hovered, live or tracked) can see the focused port for keyboard users. Mouse hover worked; keyboard could not.
+- Fix applied to FD16, FD16 Expander, Crossfire, Crossfire Expander (and Quant8): FD16 main uses its existing Selected Channel parameter ("Rename selected channel: Channel N..."); Crossfire main+expander use their Selected Channel parameters; FD16 Expander (no selector) uses a "Rename channels" submenu with per-channel rows (17-32) opening the same dialogue. All focused-port detection/tracking code removed. Dialogue, colon per-channel naming, persistence, Reset clearing, and undo semantics unchanged.
+- Rebuilt clean, repackaged plain-named, clean-installed. Installed plugin.dylib SHA-256 693f07eaca4a8c97f994ad8a52a98a8eb8de6c6ba081ba4c5b5ea6f83f364627, verified identical to dist. Restart Rack to pick up. Owner re-test pending (set channel selector, open menu, item should name that channel and be enabled).
+
+## 2026-12-11 (later) - Rename flow reverted to inline menu fields (RackAccess native prompt)
+
+- Owner re-test: custom dialogue overlay never appeared under RackAccess (menu item activated, nothing happened). Root cause verified in RackAccess source (Access.cpp/platform_mac.mm): RackAccess captures plugin menus into its own native macOS menus and tracks keyboard focus internally (never sets Rack's selected widget during tab navigation); its supported text-entry path is converting menu TextFields into "Edit ..." items opening its own native prompt dialog (platformPromptValue, with OK/Cancel). Custom Rack-widget dialogues are invisible to its focus system.
+- Fix across FD16, FD16 Expander, Quant8, Crossfire, Crossfire Expander, ConFlyp, Librarian Legend: removed all custom rename dialogue overlays; renaming now uses inline labelled text fields in the context menu (Quant8/FD16 main/Crossfire main+expander: single field for the selector-chosen voice/channel, pre-filled at menu build; FD16 Expander: submenu with labelled field per channel 17-32; ConFlyp/Librarian: restored their original inline fields exactly). With a mouse these behave as classic type+Enter menu fields; under RackAccess each becomes its native Edit dialogue — the dialogue-with-OK experience requested, delivered by RackAccess itself.
+- Targeting unchanged from the selector-based design (Quant8 Voice selector; FD16 Selected Channel; Crossfire Selected Channel; expander submenu rows); colon per-channel naming, persistence, Reset clearing, and undo semantics unchanged.
+- All rebuilt clean, repackaged plain-named, clean-installed with hash verification (fd16 plugin.dylib SHA-256 c1f1eab74636ad0a52daf70cef46ffecf7219594d56e503018cb23e74df7d1ca). Restart Rack to pick up. Owner re-test pending (menu field should appear as an Edit item opening the native dialogue).
+
+## 2026-12-11 (later) - Rename menu label removed (dimmed-label trap)
+
+- Owner re-test: the inline rename field's preceding MenuLabel ("... (type then Enter):") appears in RackAccess menus as a dimmed, non-selectable line (RackAccess renders all MenuLabels disabled), and owners reasonably mistook it for the rename option itself. The actual enabled entry is the converted "Edit ..." item below it (RackAccess derives that item's label from the text field's placeholder via textFieldLabel(), not from the preceding label widget).
+- Fix applied across FD16, FD16 Expander, Quant8, Crossfire, Crossfire Expander, ConFlyp, Librarian Legend: removed all rename MenuLabels; each field now carries its description as its placeholder instead ("Rename Channel N" / "Rename Voice N" / "Rename selected context" / "Rename selected mapping" / "Recording name/prefix"), so the converted Edit item is the only rename entry and reads e.g. "Edit Rename Voice 3: Kick...". Mouse users see the same text as the field's grey placeholder.
+- Rebuilt clean, repackaged plain-named, clean-installed. Installed fd16 plugin.dylib SHA-256 b1c9f9d43d9f573aac1a27c7b34144c269151adf2fabd6945183bfdab924f2e2, verified identical to dist. Restart Rack to pick up. Owner re-test pending (menu should show a single enabled Edit item per rename field, no dimmed label line).
+
+## 2026-12-11 (later) - Rename commit deferred for RackAccess native prompt path
+
+- Owner re-test: menu Edit item opened the native dialogue, name typed, Enter/OK confirmed, but nothing took effect. Root cause: RackAccess applies its native prompt result by calling TextField::setText(), which fires ChangeEvent/onChange — it never synthesises the Enter key our onSelectKey commit relied on. Mouse/Rack-native Enter worked; RackAccess path silently dropped the edit.
+- Fix (FD16, FD16 Expander, Quant8, Crossfire, Crossfire Expander; same pattern in ConFlyp + Librarian Legend): rename fields record pending text on every onChange (module-side pending state + WeakPtr to the field); the module widget step() commits the pending rename once the field is gone (WeakPtr null after menu teardown). Enter in the field commits immediately and clears pending; Escape clears pending without committing. No dangling-pointer access: pending data lives in the module, field lifetime is tested via WeakPtr.
+- Rebuilt clean, repackaged plain-named, clean-installed. Installed fd16 plugin.dylib SHA-256 b7d7eb09c11c3ad2413d1d26368c687e0c64570a328fd6f311ee8f331ca0a2d6, verified identical to dist. Restart Rack to pick up. Owner re-test pending (Edit item -> native dialogue -> type -> Enter/OK should now rename the channel).
+
+## 2026-12-11 (later) - Channel groups (unified, main-module controls)
+
+- Owner-requested feature, designed and confirmed in discussion: 4 unified groups across all 32 channels (main 1-16 + expander 17-32), controlled only on the FD16 main. Defaults: nothing assigned, group levels unity, mutes/solos off — old patches unchanged.
+- Main: appended params Group1-4 Level (GainDb -90..+12 dB, default 0), Mute, Solo (IDs after POLY_RECORD_MODE_PARAM, NUM_PARAMS extended). Assignment stored in main patch JSON as channelGroups[32] (0 none, 1-4); assigned via context-menu "Channel groups" submenus (per group, 32 check items, click toggles membership and removes from other groups; undoable ModuleChanges). Module onReset (new override) and resetMixerConfig clear assignments + group params.
+- Semantics at the post-fader tap (mix, sends and direct outs all follow): effective gain = channel level x group level; group mute silences members additionally; solo-in-place if any channel-solo or any group-solo (with at least one member among 32) is active anywhere — only channel-soloed channels and members of soloed groups pass.
+- Expander forwarding: Fd16MainToExpMsg gained groupGain[16] (default 1s), groupMuted[16], groupSolo[16]; main writes them per block from assignment/state; expander applies gain/mute/group-solo audibility to its channels and reports any-solo including forwarded group solos. Standalone expander unaffected (neutral defaults, never flipped without a main).
+- Panel: main panel height 128.5mm -> 168mm with a Channel groups strip (4 blocks: Level knob, Mute, Solo) below the master row; SVG labels updated; bottom screws now sized from box height. Expander panel unchanged.
+- Built clean, packaged plain-named, clean-installed. Installed fd16 plugin.dylib SHA-256 eca298d170ecdf97ab314b299a94384f6c7d3699666528c1a731fdc5360e38dc, verified identical to dist. Restart Rack to pick up. Owner runtime testing pending (group assignment via menu, combined mute/solo/level by ear across main+expander).
