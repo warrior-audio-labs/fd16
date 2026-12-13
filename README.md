@@ -1,10 +1,6 @@
 # fd16
 
-<!-- OWNER DESCRIPTION TEXT GOES HERE: the module owner will type/paste the
-     description of what this module is. The agent replaces this comment block
-     with that verbatim text. Everything below is written by the agent. -->
-
-_Placeholder — module description to be supplied by the owner._
+This is FD16, a mixer module plugin for VCV Rack. It was in fact, I believe, the first ever plugin I vibe coded for VCV Rack. I needed a live mixer for my VCV rack live sets that I am planning to perform. I looked in VCV Rack for an accessible mixer that would be compatible with the rack access solution and didn't find one. So I made FD16. A thirty two track studio style mixing console that I'm going to use in my live sets It comes with 16 tracks and a 16 track expander module. To use the expand module, make sure it is placed directly after FD16 in your rack. You may be wondering what the FD in FD 16 stands for The answer is flight desk. Because to me, being in front of a big mixing console is kind of like being in front of a flight desk, flight deck, or control panel of a spaceship. FD16 and its expander are both fully compatible with rack access and should be fully accessible to those blind users using screen readers. These plugins, FD16 and Expander, were vibe coded with AI, Opencode specifically. I am not a software developer and I do not claim to be. If you are a user, then feel free to enjoy this plugin and submit any bug reports or errors that you find. And if you are a developer and feel that you can improve this plugin in a meaningful way, then feel free to submit your contributions for review.
 
 An accessible 16-channel stereo mixer for VCV Rack, built RackAccess-first
 for live performance and blind VoiceOver setup: 16 stereo input channels with
