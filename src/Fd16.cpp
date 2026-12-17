@@ -1,5 +1,6 @@
 #include "plugin.hpp"
 #include "Fd16ExpanderMessages.hpp"
+#include "MantraBridge.hpp"
 #include <osdialog.h>
 #include <cstdio>
 #include <cstring>
@@ -192,6 +193,9 @@ struct Fd16 : Module {
 	int renamePendingChannel = -1;
 	std::string renamePendingText;
 	rack::WeakPtr<ui::TextField> renameFieldPtr;
+
+	mantra::MantraBridge bridge;
+	bool bridgeCapsWritten = false;
 	ChannelSettings channelClipboard;
 	bool channelClipboardHasData = false;
 	float sendClipboard[SENDS] = {0.f, 0.f, 0.f, 0.f};
@@ -252,6 +256,38 @@ struct Fd16 : Module {
 		// Expander message buffers (expander writes producer, we read consumer).
 		rightExpander.producerMessage = new Fd16ExpToMainMsg();
 		rightExpander.consumerMessage = new Fd16ExpToMainMsg();
+
+		initBridge();
+	}
+
+	void initBridge() {
+		bridge.init(this, "FD16", "Fd16", "FD16");
+		bridge.renameKinds = {"channel"};
+		// Invoke actions: none exposed until confirmed undo-safe real actions are selected.
+		bridge.invokeActions = {};
+		bridge.onRename = [this](const std::string& kind, int index, const std::string& name, int /*contextIndex*/) -> std::string {
+			if (kind != "channel")
+				throw std::runtime_error("Unknown rename target.");
+			int c = index - 1;
+			if (c < 0 || c >= CHANNELS)
+				throw std::runtime_error("Channel out of range.");
+			std::string n = sanitizeChannelName(name);
+			if (n == channelNames[c])
+				return n.empty() ? string::f("Channel %d name already cleared.", index) : string::f("Channel %d is already called %s.", index, n.c_str());
+			commitChannelRename(c, n);
+			bridge.setTarget("channel", index, channelNames[c]);
+			return n.empty() ? string::f("Cleared channel %d name.", index) : string::f("Renamed channel %d to %s.", index, n.c_str());
+		};
+		bridge.onInvoke = [](const std::string& /*action*/) -> std::string {
+			throw std::runtime_error("No actions are available for this module.");
+		};
+		syncBridgeNames();
+	}
+
+	void syncBridgeNames() {
+		for (int c = 0; c < CHANNELS; c++)
+			bridge.setTarget("channel", c + 1, channelNames[c]);
+		bridge.writeNames();
 	}
 
 	void onReset(const Module::ResetEvent& e) override {
@@ -259,6 +295,7 @@ struct Fd16 : Module {
 		for (int c = 0; c < CHANNELS; c++)
 			channelNames[c].clear();
 		refreshChannelPortNames();
+		syncBridgeNames();
 	}
 
 	void onReset() override {
@@ -268,6 +305,8 @@ struct Fd16 : Module {
 	}
 
 	~Fd16() {
+		bridge.removeNames();
+		bridge.removeCaps();
 		delete (Fd16ExpToMainMsg*) rightExpander.producerMessage;
 		delete (Fd16ExpToMainMsg*) rightExpander.consumerMessage;
 	}
@@ -537,6 +576,8 @@ struct Fd16 : Module {
 		json_t* oldJ = toJson();
 		channelNames[c] = n;
 		refreshChannelPortNames();
+		bridge.setTarget("channel", c + 1, channelNames[c]);
+		bridge.writeNames();
 		history::ModuleChange* h = new history::ModuleChange;
 		h->name = "rename channel";
 		h->moduleId = id;
@@ -743,6 +784,7 @@ struct Fd16 : Module {
 		if (selectedJ)
 			params[SELECTED_CHANNEL_PARAM].setValue((float) clamp((int) json_integer_value(selectedJ), 0, CHANNELS - 1));
 		refreshChannelPortNames();
+		syncBridgeNames();
 	}
 
 	void exportConfigDialog() {
@@ -1141,6 +1183,12 @@ struct Fd16Widget : ModuleWidget {
 				m->renameFieldPtr.set(NULL);
 				m->commitChannelRename(c, txt);
 			}
+			if (!m->bridgeCapsWritten && !m->bridge.moduleId().empty()) {
+				m->bridge.writeCaps();
+				m->syncBridgeNames();
+				m->bridgeCapsWritten = true;
+			}
+			m->bridge.step(system::getTime());
 		}
 	}
 

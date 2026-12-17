@@ -1,5 +1,6 @@
 #include "plugin.hpp"
 #include "Fd16ExpanderMessages.hpp"
+#include "MantraBridge.hpp"
 #include <cmath>
 
 static inline float fd16ExpSanitize(float x) {
@@ -83,6 +84,9 @@ struct Fd16Expander : Module {
 	std::string renamePendingText;
 	rack::WeakPtr<ui::TextField> renameFieldPtr;
 
+	mantra::MantraBridge bridge;
+	bool bridgeCapsWritten = false;
+
 	static constexpr int channelParamId(int channel, int param) {
 		return channel * CH_PARAM_COUNT + param;
 	}
@@ -151,6 +155,8 @@ struct Fd16Expander : Module {
 		json_t* oldJ = toJson();
 		channelNames[c] = n;
 		refreshChannelPortNames();
+		bridge.setTarget("channel", spokenChannel(c), channelNames[c]);
+		bridge.writeNames();
 		history::ModuleChange* h = new history::ModuleChange;
 		h->name = "rename channel";
 		h->moduleId = id;
@@ -181,6 +187,7 @@ struct Fd16Expander : Module {
 			}
 		}
 		refreshChannelPortNames();
+		syncBridgeNames();
 	}
 
 	Fd16Expander() {
@@ -206,9 +213,41 @@ struct Fd16Expander : Module {
 			channelGainSmooth[c] = 1.f;
 		}
 		refreshChannelPortNames();
+		initBridge();
+	}
+
+	void initBridge() {
+		bridge.init(this, "FD16", "Fd16Expander", "FD16 Expander");
+		bridge.renameKinds = {"channel"};
+		bridge.invokeActions = {};
+		bridge.onRename = [this](const std::string& kind, int index, const std::string& name, int /*contextIndex*/) -> std::string {
+			if (kind != "channel")
+				throw std::runtime_error("Unknown rename target.");
+			int c = index - (FIRST_CHANNEL + 1);
+			if (c < 0 || c >= CHANNELS)
+				throw std::runtime_error("Channel out of range.");
+			std::string n = sanitizeChannelName(name);
+			if (n == channelNames[c])
+				return n.empty() ? string::f("Channel %d name already cleared.", index) : string::f("Channel %d is already called %s.", index, n.c_str());
+			commitChannelRename(c, n);
+			bridge.setTarget("channel", index, channelNames[c]);
+			return n.empty() ? string::f("Cleared channel %d name.", index) : string::f("Renamed channel %d to %s.", index, n.c_str());
+		};
+		bridge.onInvoke = [](const std::string& /*action*/) -> std::string {
+			throw std::runtime_error("No actions are available for this module.");
+		};
+		syncBridgeNames();
+	}
+
+	void syncBridgeNames() {
+		for (int c = 0; c < CHANNELS; c++)
+			bridge.setTarget("channel", spokenChannel(c), channelNames[c]);
+		bridge.writeNames();
 	}
 
 	~Fd16Expander() {
+		bridge.removeNames();
+		bridge.removeCaps();
 		delete (Fd16MainToExpMsg*) leftExpander.producerMessage;
 		delete (Fd16MainToExpMsg*) leftExpander.consumerMessage;
 	}
@@ -220,6 +259,7 @@ struct Fd16Expander : Module {
 			channelNames[c].clear();
 		}
 		refreshChannelPortNames();
+		syncBridgeNames();
 	}
 
 	void resetChannels() {
@@ -396,6 +436,12 @@ struct Fd16ExpanderWidget : ModuleWidget {
 				m->renameFieldPtr.set(NULL);
 				m->commitChannelRename(c, txt);
 			}
+			if (!m->bridgeCapsWritten && !m->bridge.moduleId().empty()) {
+				m->bridge.writeCaps();
+				m->syncBridgeNames();
+				m->bridgeCapsWritten = true;
+			}
+			m->bridge.step(system::getTime());
 		}
 	}
 
